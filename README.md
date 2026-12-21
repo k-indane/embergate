@@ -28,7 +28,7 @@ Windows 11. The `EMBERGATE_SEED` env var overrides the run seed
 |---|---|
 | WASD | Move |
 | Mouse | Aim |
-| LMB | Light attack — 3-hit combo per weapon |
+| LMB | Light attack — 3-hit combo per weapon; hold to keep firing |
 | RMB | Heavy attack — unique per weapon, own cooldown |
 | Shift | Dodge (i-frames for the full 0.18 s dash) |
 | Space | Weapon ability |

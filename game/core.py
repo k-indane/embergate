@@ -276,9 +276,8 @@ class Game:
             py + int(math.sin(p.aim) * (p.radius + 8)),
         )
         pygame.draw.line(s, color, (px, py), tip, 3)
-        # Aim line and reticle
+        # Reticle (§2: the ring is the aim cue; no laser line)
         mx, my = int(self.input.mouse[0]) + ox, int(self.input.mouse[1]) + oy
-        pygame.draw.line(s, config.AIM_COLOR, (px, py), (mx, my), 1)
         pygame.draw.circle(s, config.AIM_COLOR, (mx, my), 6, 1)
         # Floating text, particles, beams
         self.fx.render(s, (ox, oy))
@@ -359,3 +358,8 @@ class Game:
         my = int(keys[pygame.K_s]) - int(keys[pygame.K_w])
         self.input.move = (float(mx), float(my))
         self.input.mouse = tuple(float(c) for c in pygame.mouse.get_pos())
+        # Held LMB re-presses light every frame; the executor's buffer and
+        # queue chain it within the combo window (§4.1). MOUSEBUTTONDOWN
+        # above still covers clicks shorter than one frame.
+        if pygame.mouse.get_pressed()[0]:
+            self.input.light = True
