@@ -56,3 +56,13 @@ class WeaponDef:
     ability_cooldown: float
     light_move_mult: float = 1.0  # mage moves x0.85 while casting (§4.3)
     heavy_windup_move_mult: float = 1.0
+
+
+@dataclass(frozen=True)
+class SpawnOrder:
+    """One wave spawn order (§7.2): enemy kind, portal point, and the
+    stagger delay in seconds from the wave's start."""
+
+    kind: str
+    point: tuple
+    delay: float = 0.0

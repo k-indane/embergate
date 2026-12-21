@@ -27,8 +27,10 @@ class DummyTarget:
         self.recovery_extension += amount
 
 
-def make_game() -> Game:
-    return Game(headless=True, seed=7)
+def make_game(auto_waves: bool = False) -> Game:
+    """Engine-isolated game by default: the wave director spawns only
+    when a test opts in, so combat and AI tests stay deterministic."""
+    return Game(headless=True, seed=7, auto_waves=auto_waves)
 
 
 def step_until(game: Game, predicate, max_ticks: int = 600) -> int:

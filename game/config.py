@@ -6,7 +6,7 @@ truth. Gameplay code reads values from here and never hardcodes numbers.
 
 import os
 
-from .data_shapes import HitDef, WeaponDef
+from .data_shapes import HitDef, SpawnOrder, WeaponDef
 
 # --- Window / loop (GAME_DESIGN.md §10.3) ---
 WINDOW_WIDTH = 1280
@@ -66,17 +66,91 @@ PLAY_TOP = 40.0
 PLAY_RIGHT = 1240.0
 PLAY_BOTTOM = 680.0
 PILLAR_RADIUS = 24.0
+# §7.1: the pillars are the interior ring; the corners are the spawn
+# portals P1-P4 below. (build-core had pillars on the corners; the
+# design doc is the source of truth and wins.)
 PILLARS = (
-    (110.0, 110.0),
-    (1170.0, 110.0),
-    (110.0, 610.0),
-    (1170.0, 610.0),
+    (360.0, 210.0),
+    (920.0, 230.0),
+    (420.0, 510.0),
+    (860.0, 490.0),
+)
+SPAWN_POINTS = (
+    (110.0, 110.0),    # P1
+    (1170.0, 110.0),   # P2
+    (110.0, 610.0),    # P3
+    (1170.0, 610.0),   # P4
 )
 DOOR_Y0 = 312.0
 DOOR_Y1 = 408.0
 DOOR_TRIGGER_X = 1244.0
 CACHE_CENTER = (640.0, 360.0)
 RUNE_SPOTS = ((560.0, 300.0), (720.0, 300.0), (640.0, 430.0))
+
+# --- Waves / loot / door / end (§7.2-§7.4, §9) ---
+SOFT_CAP_ALIVE = 6        # no spawn starts while >= 6 enemies are alive
+BREATHER_TIME = 2.5       # between waves; no spawns during it
+# §7.2 pins 0.8 s per banner and §9 says the wave banner "fades after
+# 1.2 s"; the twice-stated 0.8 s wins (builder choice).
+BANNER_TIME = 0.8
+WAVE3_B_AT = 6.0          # tranche B: 6 s after wave 3A starts...
+WAVE3_B_ALIVE = 1         # ... or once 3A has <= 1 enemy alive
+WAVE3_B_STAGGER = 0.3
+WAVES = (
+    # Wave 1: 3 Stalker (P1, P2, P3 staggered 0.4) + 1 Hexcaller (P4).
+    (
+        SpawnOrder("stalker", SPAWN_POINTS[0], 0.0),
+        SpawnOrder("hexcaller", SPAWN_POINTS[3], 0.0),
+        SpawnOrder("stalker", SPAWN_POINTS[1], 0.4),
+        SpawnOrder("stalker", SPAWN_POINTS[2], 0.8),
+    ),
+    # Wave 2: 2 Acolyte (P1, P3) + 2 Hexcaller (P2, P4), simultaneous.
+    (
+        SpawnOrder("acolyte", SPAWN_POINTS[0], 0.0),
+        SpawnOrder("acolyte", SPAWN_POINTS[2], 0.0),
+        SpawnOrder("hexcaller", SPAWN_POINTS[1], 0.0),
+        SpawnOrder("hexcaller", SPAWN_POINTS[3], 0.0),
+    ),
+    # Wave 3A: 1 Acolyte (P2) + 2 Hexcaller (P1, P4), t = 0.
+    (
+        SpawnOrder("acolyte", SPAWN_POINTS[1], 0.0),
+        SpawnOrder("hexcaller", SPAWN_POINTS[0], 0.0),
+        SpawnOrder("hexcaller", SPAWN_POINTS[3], 0.0),
+    ),
+)
+# Wave 3B: 5 Stalker across all 4 portals, staggered 0.3 (P1 gets the
+# fifth). Tranche B respects the soft cap (§7.2).
+WAVE3_B = (
+    SpawnOrder("stalker", SPAWN_POINTS[0], 0.0),
+    SpawnOrder("stalker", SPAWN_POINTS[1], WAVE3_B_STAGGER),
+    SpawnOrder("stalker", SPAWN_POINTS[2], 2.0 * WAVE3_B_STAGGER),
+    SpawnOrder("stalker", SPAWN_POINTS[3], 3.0 * WAVE3_B_STAGGER),
+    SpawnOrder("stalker", SPAWN_POINTS[0], 4.0 * WAVE3_B_STAGGER),
+)
+LOOT_COINS = {"stalker": (2, 1), "hexcaller": (3, 2), "acolyte": (4, 3)}
+HEART_HP = 25.0
+COIN_MAGNET_RADIUS = 100.0
+COIN_ACCEL = 900.0
+COIN_PICKUP_RADIUS = 18.0
+COIN_SCATTER = 14.0           # builder choice: drop spread around the corpse
+RUNE_PICKUP_RADIUS = 18.0     # builder choice: "walked over", same as coins
+RUNE_GLOW_TIME = 0.2
+RUNE_FADE_TIME = 0.4          # builder choice: the losers fade out
+RUNE_HASTE_MOVE_MULT = 1.15
+RUNE_HASTE_DODGE_MULT = 1.10
+DOOR_OPEN_DELAY = 1.2         # rune pick -> door opens (§7.4)
+DOOR_SLIDE_TIME = 0.6         # builder choice: the doc pins the delay, not the slide
+DOOR_SHAKE = (3.0, 0.6)
+DOOR_MOTE_INTERVAL = 1.0      # light spill: 1 mote per second (§8.3)
+END_FADE_TIME = 0.6
+GRADE_S_TIME = 210.0
+GRADE_S_HITS = 2
+GRADE_A_TIME = 300.0
+GRADE_A_HITS = 5
+GRADE_B_TIME = 420.0
+HP_BAR_POS = (24.0, 664.0)    # §9
+HP_BAR_SIZE = (220.0, 16.0)
+HP_BAR_COLOR = (232, 74, 74)  # #E84A4A
 
 # --- Hitstop / shake (§8.1, §8.2) ---
 HITSTOP_LIGHT = 0.040

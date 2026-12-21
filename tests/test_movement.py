@@ -48,9 +48,9 @@ def test_wall_clamp():
 
 def test_pillar_pushout():
     g = make_game()
-    g.player.pos = (110.0, 95.0)  # inside pillar P1 reach (24 + 14 = 38)
+    g.player.pos = (360.0, 175.0)  # inside pillar (360,210) reach (24+14=38)
     g.input.move = (0.0, 0.0)
     g.step()
-    # Pushed straight up to exactly radius-sum distance from (110, 110).
-    assert abs(g.player.pos[0] - 110.0) < 1e-6
-    assert abs(g.player.pos[1] - (110.0 - 38.0)) < 1e-6
+    # Pushed straight up to exactly radius-sum distance from (360, 210).
+    assert abs(g.player.pos[0] - 360.0) < 1e-6
+    assert abs(g.player.pos[1] - (210.0 - 38.0)) < 1e-6

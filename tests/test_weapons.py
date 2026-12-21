@@ -302,14 +302,14 @@ def test_projectile_dies_on_wall():
 
 def test_projectile_dies_on_pillar_before_wall():
     g = make_game()
-    g.player.pos = (300.0, 110.0)  # pillar P2 (1170, 110) sits on the path
-    g.input.mouse = (1000.0, 110.0)
+    g.player.pos = (200.0, 210.0)  # pillar (360, 210) sits on the path
+    g.input.mouse = (1000.0, 210.0)
     g.input.heavy = True
     g.step()
     step_until(g, lambda g: len(g.projectiles) > 0, 60)  # windup 0.35 s
     n = step_until(g, lambda g: len(g.projectiles) == 0, 120)
-    # Beam: pillar block ~41 ticks after spawn; wall alone ~46; lifetime ~63.
-    assert 35 < n < 44
+    # Beam: pillar block ~6 ticks after spawn; the wall alone ~50.
+    assert n < 20
 
 
 def test_fast_projectile_swept_hits_small_target():

@@ -835,17 +835,20 @@ ENEMY_TYPES = {
 
 class Portal:
     """Spawn telegraph (§6.1): a stagger wait, then an expanding rune
-    circle for ENEMY_PORTAL_TIME, then the enemy materializes."""
+    circle for ENEMY_PORTAL_TIME, then the enemy materializes. An
+    optional tag rides along on the materialized enemy (the wave
+    director uses "3a" to count tranche A)."""
 
-    __slots__ = ("kind", "pos", "wait", "telegraph", "t", "total")
+    __slots__ = ("kind", "pos", "wait", "telegraph", "t", "total", "tag")
 
-    def __init__(self, kind, pos, delay=0.0):
+    def __init__(self, kind, pos, delay=0.0, tag=None):
         self.kind = kind
         self.pos = (float(pos[0]), float(pos[1]))
         self.wait = float(delay)
         self.telegraph = config.ENEMY_PORTAL_TIME
         self.total = self.wait + self.telegraph
         self.t = self.total
+        self.tag = tag
 
 
 def spawn_enemy(game, kind, pos):
@@ -856,10 +859,10 @@ def spawn_enemy(game, kind, pos):
     return e
 
 
-def queue_spawn(game, kind, pos, delay=0.0):
+def queue_spawn(game, kind, pos, delay=0.0, tag=None):
     """Schedule one spawn order: `delay` seconds of stagger, then the
     portal telegraph, then materialization."""
-    game.portals.append(Portal(kind, pos, delay))
+    game.portals.append(Portal(kind, pos, delay, tag=tag))
 
 
 def update_portals(game, dt):
@@ -867,7 +870,9 @@ def update_portals(game, dt):
         p.t -= dt
         if p.t <= 0.0:
             game.portals.remove(p)
-            spawn_enemy(game, p.kind, p.pos)
+            e = spawn_enemy(game, p.kind, p.pos)
+            if p.tag is not None:
+                e.tag = p.tag
 
 
 def update_enemies(game, dt):

@@ -43,6 +43,22 @@ class Player:
     def iframes_active(self) -> bool:
         return self.dodging or self.mercy_t > 0.0
 
+    def _rune(self, key: str) -> bool:
+        return bool(self.game is not None and self.game.runes.get(key, False))
+
+    def _max_speed(self) -> float:
+        mult = config.RUNE_HASTE_MOVE_MULT if self._rune("haste") else 1.0
+        return config.PLAYER_MAX_SPEED * mult
+
+    def _dodge_speed(self) -> float:
+        mult = config.RUNE_HASTE_DODGE_MULT if self._rune("haste") else 1.0
+        return config.DODGE_SPEED * mult
+
+    def _dodge_cooldown(self) -> float:
+        if self._rune("timing"):
+            return config.DODGE_COOLDOWN_TIMING_RUNE
+        return config.DODGE_COOLDOWN
+
     def update(self, dt: float, move_input: Vec2, mouse_pos: Vec2,
                arena) -> None:
         self.aim = angle_to(self.pos, mouse_pos)
@@ -64,10 +80,10 @@ class Player:
 
         if self.dodging:
             self.dodge_t += dt
-            self.vel = vscale(self.dodge_dir, config.DODGE_SPEED)
+            self.vel = vscale(self.dodge_dir, self._dodge_speed())
             if self.dodge_t >= config.DODGE_DURATION:
                 self.dodging = False
-                self.dodge_cd = config.DODGE_COOLDOWN
+                self.dodge_cd = self._dodge_cooldown()
                 # Buffered attack input fires at dodge end (§3.2).
                 if self.buffered_attack is not None:
                     kind = self.buffered_attack
@@ -82,7 +98,7 @@ class Player:
                 self.vel = clamp_len(
                     vadd(self.vel,
                          vscale(mv, config.PLAYER_ACCEL * self.move_mult * dt)),
-                    config.PLAYER_MAX_SPEED * self.move_mult,
+                    self._max_speed() * self.move_mult,
                 )
             else:
                 speed = max(0.0, vlength(self.vel) - config.PLAYER_FRICTION * dt)
@@ -121,7 +137,7 @@ class Player:
                 self.buffered_attack = kind
                 return "buffered"
             self.dodging = False
-            self.dodge_cd = config.DODGE_COOLDOWN
+            self.dodge_cd = self._dodge_cooldown()
             self.atk.on_dodge_start()
             self.atk.press(kind)
             return "cancelled"

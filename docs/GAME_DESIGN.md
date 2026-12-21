@@ -430,6 +430,30 @@ picks it instantly (0.2 s glow, others fade out). Door opens only after a pick.
 
 "hits taken" counts damage events outside mercy/dodge i-frames. R restarts (same seed option), Esc quits.
 
+### 7.5 Interpretation notes (resolved during build)
+
+- **Banner timing**: §7.2 pins 0.8 s per banner; §9's "fades after 1.2 s"
+  loses to the twice-stated 0.8 s (`BANNER_TIME = 0.8`).
+- **Soft cap semantics**: the cap gates spawn *starts* — an order whose
+  delay has passed waits while ≥ 6 enemies are alive and starts when the
+  count drops; materialization is never blocked mid-portal.
+- **Tranche B "3A alive ≤ 1"**: counts only once the 3A portals have
+  materialized (t ≥ 0.8 s), so B cannot fire before 3A exists. The 6 s
+  trigger is measured from the 3A start.
+- **Coin burst**: "all remaining drops" collects every coin still on the
+  ground (value added, sparkle burst) when wave 3 clears.
+- **Pillar positions**: the §7.1 diagram wins — pillars are the interior
+  ring (360,210) (920,230) (420,510) (860,490); the corners are spawn
+  portals P1-P4. (build-core had them swapped; config fixed.)
+- **Door slide duration**: the doc pins the 1.2 s open *delay*, not the
+  slide; `DOOR_SLIDE_TIME = 0.6` matches the shake duration.
+- **Heart placement**: "random pillar-adjacent point" = one rng-chosen
+  pillar, offset toward the arena center by pillar radius + 18.
+- **Player death**: runs the same 0.6 s fade to the end screen as the
+  walk-through, titled "TRIAL FAILED" (victory false).
+- **Rune pickup**: "walked over" = 18 px center distance, the coin
+  pickup radius.
+
 ---
 
 ## 8. Game feel

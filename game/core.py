@@ -16,12 +16,16 @@ import pygame
 from . import config
 from .entities.enemies import (render as render_enemies, update_enemies,
                                update_portals)
+from .entities.pickups import drop_coins
+from .entities.pickups import render as render_pickups
+from .entities.pickups import update_pickups
 from .entities.player import Player
 from .entities.projectiles import update_projectiles
 from .mathx import Vec2
-from .systems import combat
+from .systems import combat, ui
 from .systems.camera import Shake
 from .systems.fx import FX
+from .systems.waves import WaveDirector
 from .world import Arena
 
 
@@ -57,11 +61,13 @@ class InputState:
 
 
 class Game:
-    def __init__(self, headless: bool = False, seed: int | None = None):
+    def __init__(self, headless: bool = False, seed: int | None = None,
+                 auto_waves: bool = True):
         if headless:
             os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
             os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
         pygame.init()
+        ui.reset_cache()  # fonts/overlays from a previous quit are stale
         self.headless = headless
         self.screen = pygame.display.set_mode(
             (config.WINDOW_WIDTH, config.WINDOW_HEIGHT)
@@ -93,8 +99,11 @@ class Game:
             "dodges": 0,
             "coins": 0,
             "time": 0.0,
+            "weapons_used": set(),
             "kills_by_weapon": {w.name: 0 for w in config.WEAPONS},
         }
+        self.waves = WaveDirector(self, enabled=auto_waves)
+        self.restart_requested = False
 
     # --- Effects API (used by systems and entities) ---
 
@@ -109,7 +118,11 @@ class Game:
         self.slowmo_t = config.SLOWMO_DURATION
 
     def on_enemy_killed(self, enemy) -> None:
-        """Loot drops and wave-director hooks land with the waves unit."""
+        """Coin drops (§7.3). Clear rewards land in the wave director."""
+        count, value = config.LOOT_COINS.get(
+            getattr(enemy, "KIND", ""), (0, 0))
+        if count:
+            drop_coins(self, enemy.pos, count, value)
 
     @property
     def timescale(self) -> float:
@@ -130,18 +143,26 @@ class Game:
             self.camera.update(config.STEP)
         else:
             # Update order (§10.2): player, weapons resolve, enemies,
-            # projectiles, statuses, zones, particles, camera, waves, HUD.
+            # projectiles, statuses, pickups, particles, camera, waves.
             self.player.atk.update(dt)
             self.player.update(dt, self.input.move, self.input.mouse, self.arena)
             self.player.atk.resolve_active()
+            cur = self.player.atk.current
+            if cur is not None:
+                self.stats["weapons_used"].add(
+                    config.WEAPONS[cur.weapon].name)
             update_portals(self, dt)
             update_enemies(self, dt)
             update_projectiles(self, dt)
             combat.update_zones(self, dt)
             for e in self.enemies:
                 combat.update_status_timers(self, e, dt)
+            update_pickups(self, dt)
             self.fx.update(dt)
             self.camera.update(dt)
+            self.waves.update(dt)
+            if self.waves.ended:
+                self.state = State.END
             self.stats["time"] += config.STEP
         self.input.clear_edges()
         self.ticks += 1
@@ -192,20 +213,28 @@ class Game:
             (rx, int(config.DOOR_Y1) + oy, w,
              config.WINDOW_HEIGHT - int(config.DOOR_Y1)),
         )
-        # Door
-        door_color = (
-            config.DOOR_OPEN_COLOR if self.arena.door.open else config.DOOR_LOCKED_COLOR
-        )
-        pygame.draw.rect(
-            s, door_color,
-            (rx, int(config.DOOR_Y0) + oy, w, int(config.DOOR_Y1 - config.DOOR_Y0)),
-        )
+        # Door (§7.4: locked seal, then a slide animation on open)
+        door = self.arena.door
+        if door.open:
+            h = int((config.DOOR_Y1 - config.DOOR_Y0) * (1.0 - door.anim))
+            cy = int((config.DOOR_Y0 + config.DOOR_Y1) / 2) + oy
+            if h > 0:
+                pygame.draw.rect(s, config.DOOR_OPEN_COLOR,
+                                 (rx, cy - h // 2, w, h))
+        else:
+            pygame.draw.rect(
+                s, config.DOOR_LOCKED_COLOR,
+                (rx, int(config.DOOR_Y0) + oy, w,
+                 int(config.DOOR_Y1 - config.DOOR_Y0)),
+            )
         # Pillars
         for px, py in config.PILLARS:
             pygame.draw.circle(
                 s, config.PILLAR_COLOR,
                 (int(px) + ox, int(py) + oy), int(config.PILLAR_RADIUS),
             )
+        # Pickups: coins, hearts, runes (§7.3)
+        render_pickups(self, s, (ox, oy))
         # Zones (flame telegraph, comet residue)
         for z in self.zones:
             zx, zy = int(z["pos"][0]) + ox, int(z["pos"][1]) + oy
@@ -241,6 +270,15 @@ class Game:
         pygame.draw.circle(s, config.AIM_COLOR, (mx, my), 6, 1)
         # Floating text, particles, beams
         self.fx.render(s, (ox, oy))
+        # HUD and overlays (§9, §7.4)
+        if self.state is State.END:
+            ui.draw_end_screen(self, s)
+        else:
+            ui.draw_hud(self, s)
+            if self.state is State.PAUSE:
+                ui.draw_pause(self, s)
+            if self.waves.end_fade_t > 0.0:
+                ui.draw_end_fade(self, s)
 
     # --- Run loop ---
 
@@ -275,6 +313,11 @@ class Game:
                         self.state = State.PAUSE
                     elif self.state is State.PAUSE:
                         self.state = State.PLAY
+                    else:
+                        self.running = False  # END: quit
+                elif event.key == pygame.K_r and self.state is State.END:
+                    self.running = False
+                    self.restart_requested = True
                 elif event.key in (pygame.K_LSHIFT, pygame.K_RSHIFT):
                     self.input.dodge = True
                 elif event.key == pygame.K_SPACE:
