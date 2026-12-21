@@ -1,0 +1,56 @@
+# Second Game — Operator Requirements
+
+Date: 2026-12-21. Source: operator kickoff message, structured. This file is the contract.
+Design candidates and builders must satisfy every numbered requirement.
+
+## Product
+
+A polished top-down 2D action roguelite demo inspired by Ember Knights. One playable
+demo room. Windows 11. Python + pygame-ce (matches the operator's first game,
+neon-snake). Procedural art so the repo is self-contained (no external asset files).
+
+## Hard requirements
+
+1. Perspective: top-down 2D action. Twin-stick style controls. Move with WASD,
+   aim with the mouse.
+2. At least 3 unique weapons, each with a distinct identity:
+   - A ranged weapon. The player aims with the mouse and clicks to attack.
+   - A melee weapon. At least one attack moves the character a bit forward. It has
+     combos.
+   - A spell/mage weapon with its own unique set of attacks and abilities.
+3. Every weapon has:
+   - a 3-hit fast-attack combo, and
+   - a heavy attack that is slower, hits harder, and has a different effect
+     (AoE, status effect, mobility, etc.).
+   Attacks must not be "hit everything in one block". Each hit and each heavy must
+   feel distinct in timing, shape, or effect.
+4. Good movement mechanics: acceleration, responsiveness, game feel.
+5. Dodge on Shift. During the dodge animation the player is invulnerable (i-frames).
+   Dodging through attacks is core skill expression and must interact with enemy AI.
+6. At least 2 enemy types with unique attacks:
+   - one with a ranged attack,
+   - one with a melee attack.
+   Enemy AI must move around, try to attack the player, and avoid or dodge the
+   player's attacks and reposition. Encounters should read as duels, not as
+   farming statues.
+7. Demo structure: start in a room, fight through waves, clear the room, the room
+   drops money/loot, a door opens, the player walks through the door, the demo ends
+   with an end screen.
+8. Difficulty: challenging for a seasoned gamer. Fair but demanding.
+9. Fun is a priority: unique mechanics that make it challenging and fun. Real effort
+   on game feel: hitstop, screen shake, telegraphs, particles, audio cues.
+
+## Process requirements
+
+10. Game mechanics design is planned first via an arena run (parallel design
+    candidates plus a judge). The synthesized design doc lives in the repo.
+11. Git: repo initialized in this folder. Commits at validated milestones, not too
+    many (roughly 5-7 total). Each commit lands on a green state (smoke tests pass).
+12. Done means: polished, playable demo, all workflow steps complete, verified by
+    actually running the game (headless smoke test, scripted playthrough, visual
+    pass), not by "it compiles".
+
+## Out of scope for the demo (design should leave the door open, not build)
+
+Multiple rooms/biomes, meta-progression, save system, multiplayer, story.
+The demo is one room, done excellently.
