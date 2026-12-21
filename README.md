@@ -1,9 +1,11 @@
 # EMBERGATE — Trial Room
 
-A top-down 2D action roguelite demo inspired by Ember Knights. One sealed
-hall, three waves, three weapons, one door out. Python + pygame-ce with
-procedural art and runtime-synthesized audio only — the repo is
-self-contained.
+A top-down 2D action roguelite demo inspired by Ember Knights. One
+rain-slicked Night City street block (SEC-04), three waves, three
+weapons, one door out. Python + pygame-ce with procedural art and
+runtime-synthesized audio only — the repo is self-contained. The street
+theme kit (modular floor/perimeter/prop modules, baked-room rendering)
+is documented in [docs/THEME_NIGHT_CITY.md](docs/THEME_NIGHT_CITY.md).
 
 The core verb is the **dodge**: every enemy attack is long, committed,
 and telegraphed. Dodge *through* one and you get i-frames, slow-mo, a

@@ -254,10 +254,10 @@ def puddle(s, pos, rng, neon):
         for k in range(rng.randint(1, 3)):
             sx = bx + rng.uniform(-rx * 0.5, rx * 0.5)
             sh = rng.uniform(ry, ry * 1.6)
-            pygame.draw.ellipse(s, theme.mix((13, 18, 23), neon, 0.40),
-                                (sx - 2, by - sh / 2, 5, sh))
-            pygame.draw.ellipse(s, theme.mix((13, 18, 23), neon, 0.72),
-                                (sx - 1, by - sh / 3, 3, sh * 0.6))
+            pygame.draw.ellipse(s, theme.mix((13, 18, 23), neon, 0.34),
+                                (sx - 3, by - sh / 2, 7, sh))
+            pygame.draw.ellipse(s, theme.mix((13, 18, 23), neon, 0.58),
+                                (sx - 2, by - sh / 3, 4, sh * 0.6))
     pygame.draw.circle(s, (70, 84, 96), (x + rng.uniform(-10, 10),
                                          y - 4), 1)
 
@@ -276,7 +276,7 @@ def floor_decals(s, play, rng):
         else:
             px, py = r - rng.uniform(16, 46), rng.uniform(t + 30, b - 30)
         w, h = rng.uniform(7, 13), rng.uniform(5, 9)
-        col = rng.choice([(92, 74, 52), (74, 60, 42), (84, 68, 48)])
+        col = rng.choice([(80, 68, 54), (64, 56, 46), (74, 64, 50)])
         pygame.draw.polygon(s, col, [(px, py), (px + w, py + 2),
                                      (px + w - 2, py + h), (px + 1, py + h - 1)])
         pygame.draw.line(s, theme.mix(col, (0, 0, 0), 0.4),

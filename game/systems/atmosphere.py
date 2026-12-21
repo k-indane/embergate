@@ -15,7 +15,7 @@ from .. import config, theme
 
 
 class Atmosphere:
-    RAIN_COUNT = 44
+    RAIN_COUNT = 56
 
     def __init__(self):
         self._puff = None
