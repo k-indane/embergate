@@ -18,3 +18,14 @@ def test_game_runs_headless():
     game = Game(headless=True)
     game.run(max_ticks=30)
     assert game.ticks == 30
+
+
+def test_render_path_draws():
+    """The real window draws every frame; exercise that path headless."""
+    game = Game(headless=True)
+    game.input.move = (1.0, 0.5)
+    for _ in range(30):
+        game.step()
+        game.render()
+    pygame.display.flip()
+    pygame.quit()

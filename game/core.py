@@ -1,51 +1,290 @@
-"""Game loop and window.
+"""Game loop: fixed timestep, states, input injection, rendering.
 
-Scaffold only. Mechanics land after the design synthesis.
+GAME_DESIGN.md §10.2 (update order) and §10.3 (fixed timestep). Tests drive
+the simulation through InputState and Game.step() directly, with no clock
+and no window events.
 """
 
+import math
 import os
+import random
+from dataclasses import dataclass
+from enum import Enum
 
 import pygame
 
 from . import config
+from .entities.player import Player
+from .entities.projectiles import update_projectiles
+from .mathx import Vec2
+from .systems import combat
+from .systems.camera import Shake
+from .systems.fx import FX
+from .world import Arena
 
 
-def _init(headless: bool) -> None:
-    if headless:
-        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
-        os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+class State(str, Enum):
+    PLAY = "PLAY"
+    PAUSE = "PAUSE"
+    END = "END"
+
+
+@dataclass
+class InputState:
+    """One frame of input.
+
+    The event pump fills this every frame; headless tests set fields
+    directly and call Game.step(). Edge-triggered flags are consumed and
+    cleared by step().
+    """
+
+    move: Vec2 = (0.0, 0.0)  # raw WASD vector; the player normalizes it
+    mouse: Vec2 = (640.0, 360.0)
+    light: bool = False
+    heavy: bool = False
+    ability: bool = False
+    dodge: bool = False
+    switch_to: int | None = None
+
+    def clear_edges(self) -> None:
+        self.light = False
+        self.heavy = False
+        self.ability = False
+        self.dodge = False
+        self.switch_to = None
 
 
 class Game:
-    def __init__(self, headless: bool = False):
-        _init(headless)
+    def __init__(self, headless: bool = False, seed: int | None = None):
+        if headless:
+            os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+            os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
         pygame.init()
+        self.headless = headless
         self.screen = pygame.display.set_mode(
             (config.WINDOW_WIDTH, config.WINDOW_HEIGHT)
         )
         pygame.display.set_caption(config.TITLE)
         self.clock = pygame.time.Clock()
+        self.rng = random.Random(config.SEED if seed is None else seed)
+        self.arena = Arena()
+        self.player = Player(game=self)
+        self.input = InputState()
+        self.camera = Shake(self.rng)
+        self.fx = FX(self.rng)
+        self.state = State.PLAY
         self.ticks = 0
+        self.freeze = 0.0  # hitstop remaining (§8.1)
+        self.slowmo_t = 0.0  # real seconds of slow-mo remaining (§3.3)
         self.running = False
+        self.zones: list = []
+        self.enemies: list = []
+        self.projectiles: list = []
+        self.pickups: list = []
+        self.runes = {"edge": False, "haste": False, "timing": False}
+        self.stats = {
+            "kills": 0,
+            "perfect_dodges": 0,
+            "hits_taken": 0,
+            "dodges": 0,
+            "coins": 0,
+            "time": 0.0,
+            "kills_by_weapon": {w.name: 0 for w in config.WEAPONS},
+        }
 
-    def update(self, dt: float) -> None:
+    # --- Effects API (used by systems and entities) ---
+
+    def add_hitstop(self, amount: float) -> None:
+        """Extend the global freeze up to the 0.09 cap (§8.1 stacking rule)."""
+        self.freeze = min(config.HITSTOP_CAP, self.freeze + amount)
+
+    def add_shake(self, mag: float, dur: float) -> None:
+        self.camera.add(mag, dur)
+
+    def start_slowmo(self) -> None:
+        self.slowmo_t = config.SLOWMO_DURATION
+
+    def on_enemy_killed(self, enemy) -> None:
+        """Loot drops and wave-director hooks land with the waves unit."""
+
+    @property
+    def timescale(self) -> float:
+        return config.SLOWMO_TIMESCALE if self.slowmo_t > 0.0 else 1.0
+
+    # --- Logic ---
+
+    def step(self) -> None:
+        """One fixed logic tick (STEP seconds of real time)."""
+        self._consume_input()
+        if self.slowmo_t > 0.0:
+            self.slowmo_t = max(0.0, self.slowmo_t - config.STEP)
+        dt = config.STEP * self.timescale
+        if self.freeze > 0.0:
+            # Hitstop: entities, AI, and projectiles pause; fx keep running.
+            self.freeze = max(0.0, self.freeze - config.STEP)
+            self.fx.update(config.STEP)
+            self.camera.update(config.STEP)
+        else:
+            # Update order (§10.2): player, weapons resolve, enemies,
+            # projectiles, statuses, zones, particles, camera, waves, HUD.
+            self.player.atk.update(dt)
+            self.player.update(dt, self.input.move, self.input.mouse, self.arena)
+            self.player.atk.resolve_active()
+            update_projectiles(self, dt)
+            combat.update_zones(self, dt)
+            for e in self.enemies:
+                combat.update_status_timers(self, e, dt)
+            # Enemy FSM updates land with the enemies unit.
+            self.fx.update(dt)
+            self.camera.update(dt)
+            self.stats["time"] += config.STEP
+        self.input.clear_edges()
         self.ticks += 1
 
-    def draw(self) -> None:
-        self.screen.fill(config.BG_COLOR)
+    def _consume_input(self) -> None:
+        if self.state is not State.PLAY:
+            return
+        inp = self.input
+        if inp.dodge and not self.player.atk.dodge_locked():
+            self.player.try_dodge(inp.move)
+        for kind in ("light", "heavy", "ability"):
+            if getattr(inp, kind):
+                # press_attack routes dodge buffer/cancel, then the
+                # executor starts or queues the attack.
+                self.player.press_attack(kind)
+        if inp.switch_to is not None:
+            self.player.atk.switch_to(inp.switch_to)
+
+    # --- Rendering ---
+
+    def render(self) -> None:
+        ox, oy = (int(round(c)) for c in self.camera.offset)
+        s = self.screen
+        s.fill(config.BG_COLOR)
+        # Floor
+        pygame.draw.rect(
+            s,
+            config.FLOOR_COLOR,
+            (
+                int(config.PLAY_LEFT) + ox,
+                int(config.PLAY_TOP) + oy,
+                int(config.PLAY_RIGHT - config.PLAY_LEFT),
+                int(config.PLAY_BOTTOM - config.PLAY_TOP),
+            ),
+        )
+        # Walls
+        w = int(config.WALL_THICKNESS)
+        pygame.draw.rect(s, config.WALL_COLOR, (ox, oy, config.WINDOW_WIDTH, w))
+        pygame.draw.rect(
+            s, config.WALL_COLOR,
+            (ox, int(config.PLAY_BOTTOM) + oy, config.WINDOW_WIDTH, w),
+        )
+        pygame.draw.rect(s, config.WALL_COLOR, (ox, oy, w, config.WINDOW_HEIGHT))
+        rx = int(config.PLAY_RIGHT) + ox
+        pygame.draw.rect(s, config.WALL_COLOR, (rx, oy, w, int(config.DOOR_Y0)))
+        pygame.draw.rect(
+            s, config.WALL_COLOR,
+            (rx, int(config.DOOR_Y1) + oy, w,
+             config.WINDOW_HEIGHT - int(config.DOOR_Y1)),
+        )
+        # Door
+        door_color = (
+            config.DOOR_OPEN_COLOR if self.arena.door.open else config.DOOR_LOCKED_COLOR
+        )
+        pygame.draw.rect(
+            s, door_color,
+            (rx, int(config.DOOR_Y0) + oy, w, int(config.DOOR_Y1 - config.DOOR_Y0)),
+        )
+        # Pillars
+        for px, py in config.PILLARS:
+            pygame.draw.circle(
+                s, config.PILLAR_COLOR,
+                (int(px) + ox, int(py) + oy), int(config.PILLAR_RADIUS),
+            )
+        # Zones (flame telegraph, comet residue)
+        for z in self.zones:
+            zx, zy = int(z["pos"][0]) + ox, int(z["pos"][1]) + oy
+            if z["kind"] == "flame":
+                prog = 1.0 - max(0.0, z["delay"]) / z["total_delay"]
+                r = max(3, int(z["radius"] * (0.35 + 0.65 * prog)))
+                pygame.draw.circle(s, config.TELEGRAPH_RED, (zx, zy), r, 2)
+            else:
+                pygame.draw.circle(s, (255, 122, 42),
+                                   (zx, zy), int(z["radius"]), 2)
+        # Projectiles
+        for pr in self.projectiles:
+            pygame.draw.circle(
+                s, pr.color,
+                (int(pr.pos[0]) + ox, int(pr.pos[1]) + oy),
+                max(2, int(pr.radius)),
+            )
+        # Player
+        p = self.player
+        px, py = int(p.pos[0]) + ox, int(p.pos[1]) + oy
+        color = config.DODGE_COLOR if p.dodging else config.PLAYER_COLOR
+        pygame.draw.circle(s, color, (px, py), int(p.radius))
+        tip = (
+            px + int(math.cos(p.aim) * (p.radius + 8)),
+            py + int(math.sin(p.aim) * (p.radius + 8)),
+        )
+        pygame.draw.line(s, color, (px, py), tip, 3)
+        # Aim line and reticle
+        mx, my = int(self.input.mouse[0]) + ox, int(self.input.mouse[1]) + oy
+        pygame.draw.line(s, config.AIM_COLOR, (px, py), (mx, my), 1)
+        pygame.draw.circle(s, config.AIM_COLOR, (mx, my), 6, 1)
+        # Floating text, particles, beams
+        self.fx.render(s, (ox, oy))
+
+    # --- Run loop ---
 
     def run(self, max_ticks: int | None = None) -> None:
         self.running = True
+        acc = 0.0
         while self.running:
-            dt = self.clock.tick(config.FPS) / 1000.0
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    self.running = False
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                    self.running = False
-            self.update(dt)
-            self.draw()
-            pygame.display.flip()
-            if max_ticks is not None and self.ticks >= max_ticks:
+            frame_dt = min(self.clock.tick(config.FPS) / 1000.0, 0.1)
+            self._pump_events()
+            if self.state is State.PLAY:
+                acc += frame_dt
+                while acc >= config.STEP:
+                    self.step()
+                    acc -= config.STEP
+                    if max_ticks is not None and self.ticks >= max_ticks:
+                        self.running = False
+                        break
+            if not self.headless:
+                self.render()
+                pygame.display.flip()
+            if not self.running:
                 break
         pygame.quit()
+
+    def _pump_events(self) -> None:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                self.running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    if self.state is State.PLAY:
+                        self.state = State.PAUSE
+                    elif self.state is State.PAUSE:
+                        self.state = State.PLAY
+                elif event.key in (pygame.K_LSHIFT, pygame.K_RSHIFT):
+                    self.input.dodge = True
+                elif event.key == pygame.K_SPACE:
+                    self.input.ability = True
+                elif event.key == pygame.K_1:
+                    self.input.switch_to = 0
+                elif event.key == pygame.K_2:
+                    self.input.switch_to = 1
+                elif event.key == pygame.K_3:
+                    self.input.switch_to = 2
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    self.input.light = True
+                elif event.button == 3:
+                    self.input.heavy = True
+        keys = pygame.key.get_pressed()
+        mx = int(keys[pygame.K_d]) - int(keys[pygame.K_a])
+        my = int(keys[pygame.K_s]) - int(keys[pygame.K_w])
+        self.input.move = (float(mx), float(my))
+        self.input.mouse = tuple(float(c) for c in pygame.mouse.get_pos())

@@ -1,0 +1,47 @@
+"""Shared test helpers.
+
+DummyTarget satisfies the combat target protocol documented in
+game/systems/combat.py. The enemies unit's Enemy base implements the same
+protocol.
+"""
+
+from game.core import Game
+
+
+class DummyTarget:
+    _next_eid = 1
+
+    def __init__(self, pos, radius=13.0, hp=100.0):
+        self.pos = [float(pos[0]), float(pos[1])]
+        self.radius = radius
+        self.hp = hp
+        self.eid = DummyTarget._next_eid
+        DummyTarget._next_eid += 1
+        self.alive = True
+        self.kb: tuple = (0.0, 0.0)
+        self.statuses = {}
+        self.stagger_t = 0.0
+        self.recovery_extension = 0.0
+
+    def extend_recovery(self, amount):
+        self.recovery_extension += amount
+
+
+def make_game() -> Game:
+    return Game(headless=True, seed=7)
+
+
+def step_until(game: Game, predicate, max_ticks: int = 600) -> int:
+    """Step until predicate(game) is true. Returns the tick count used."""
+    n = 0
+    while not predicate(game) and n < max_ticks:
+        game.step()
+        n += 1
+    return n
+
+
+def switch_weapon(game: Game, index: int) -> None:
+    """Switch weapon and wait out the 0.15 s raise animation (§2)."""
+    game.player.atk.switch_to(index)
+    for _ in range(10):
+        game.step()

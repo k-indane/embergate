@@ -1,0 +1,1 @@
+"""Entities: player, weapons, enemies, projectiles, pickups."""
