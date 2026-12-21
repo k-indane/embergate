@@ -327,9 +327,12 @@ class Game:
                         self.state = State.PLAY
                     else:
                         self.running = False  # END: quit
-                elif event.key == pygame.K_r and self.state is State.END:
+                elif event.key == pygame.K_r and self.state in (State.END,
+                                                                State.PAUSE):
                     self.running = False
                     self.restart_requested = True
+                elif event.key == pygame.K_q and self.state is State.PAUSE:
+                    self.running = False  # quit from pause (§2)
                 elif event.key == pygame.K_m:
                     audio.toggle_drone()
                 elif event.key in (pygame.K_LSHIFT, pygame.K_RSHIFT):
@@ -347,6 +350,10 @@ class Game:
                     self.input.light = True
                 elif event.button == 3:
                     self.input.heavy = True
+                elif event.button == 4:  # wheel up: previous weapon (§2)
+                    self.input.switch_to = (self.player.weapon_index - 1) % 3
+                elif event.button == 5:  # wheel down: next weapon
+                    self.input.switch_to = (self.player.weapon_index + 1) % 3
         keys = pygame.key.get_pressed()
         mx = int(keys[pygame.K_d]) - int(keys[pygame.K_a])
         my = int(keys[pygame.K_s]) - int(keys[pygame.K_w])

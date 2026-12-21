@@ -162,7 +162,8 @@ def draw_pause(game, s):
         _PAUSE_OVERLAY.fill((0, 0, 0, 150))
     s.blit(_PAUSE_OVERLAY, (0, 0))
     _center_text(s, "PAUSED", 52, (235, 235, 245), 300)
-    _center_text(s, "Esc to resume", 24, (180, 180, 195), 360)
+    _center_text(s, "Esc resume · R restart · Q quit", 24,
+                 (180, 180, 195), 360)
 
 
 def draw_end_fade(game, s):
