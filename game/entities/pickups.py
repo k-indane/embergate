@@ -10,11 +10,11 @@ import math
 
 import pygame
 
-from .. import audio, config
+from .. import audio, config, theme
 from ..mathx import vadd, vdist, vsub, vscale, vunit
 
 COIN_COLOR = (255, 215, 0)  # #FFD700 (§8.3 coin sparkle)
-HEART_COLOR = (232, 74, 74)
+HEART_COLOR = (255, 64, 84)  # crimson nano-med
 RUNE_COLORS = {
     "edge": (255, 214, 130),
     "haste": (140, 228, 255),
@@ -111,19 +111,27 @@ def update_pickups(game, dt):
 
 
 def render(game, screen, offset):
-    """Coins, hearts, and runes on the floor layer (§9)."""
+    """Coins, hearts, and runes on the floor layer (§9), Night City
+    restyle: gold coins with glint, crimson nano-med hearts, neon data
+    shards. Pickup radii and logic are unchanged."""
     ox, oy = offset
     for pk in game.pickups:
         x = int(pk.pos[0]) + ox
         y = int(pk.pos[1]) + oy
         if isinstance(pk, Coin):
+            pygame.draw.circle(screen, theme.dim(COIN_COLOR, 0.25), (x, y), 8, 1)
+            pygame.draw.circle(screen, (120, 92, 10), (x, y), 6)
             pygame.draw.circle(screen, COIN_COLOR, (x, y), 5)
-            pygame.draw.circle(screen, (160, 130, 0), (x, y), 5, 1)
+            pygame.draw.circle(screen, (255, 244, 180), (x - 1, y - 1), 2)
         elif isinstance(pk, Heart):
+            pygame.draw.circle(screen, theme.dim(HEART_COLOR, 0.28), (x, y), 11, 1)
             pygame.draw.circle(screen, HEART_COLOR, (x - 3, y - 2), 5)
             pygame.draw.circle(screen, HEART_COLOR, (x + 3, y - 2), 5)
             pygame.draw.polygon(screen, HEART_COLOR,
                                 [(x - 8, y), (x + 8, y), (x, y + 9)])
+            pygame.draw.line(screen, (250, 240, 244), (x, y - 3), (x, y + 2), 2)
+            pygame.draw.line(screen, (250, 240, 244), (x - 2, y - 1),
+                             (x + 2, y - 1), 2)
         elif isinstance(pk, Rune):
             color = RUNE_COLORS[pk.key]
             if pk.picked:
@@ -135,11 +143,20 @@ def render(game, screen, offset):
                                    (x, y), max(2, int(10 * k)), 2)
             else:
                 pulse = 1.0 + 0.15 * math.sin(game.stats["time"] * 4.0)
-                r = max(4, int(11 * pulse))
+                r = max(4, int(9 * pulse))
                 # Pseudo-glow halo: concentric dimmed rings (§9 readability)
                 pygame.draw.circle(screen, tuple(int(c * 0.35) for c in color),
                                    (x, y), r + 8, 1)
                 pygame.draw.circle(screen, tuple(int(c * 0.65) for c in color),
                                    (x, y), r + 4, 1)
-                pygame.draw.circle(screen, color, (x, y), r, 2)
-                pygame.draw.circle(screen, color, (x, y), 2)
+                # neon data shard: diamond with a bright inner facet
+                hw = max(3, int(r * 0.68))
+                pygame.draw.polygon(screen, color,
+                                    [(x, y - r), (x + hw, y), (x, y + r),
+                                     (x - hw, y)])
+                ihw = max(1, hw // 2)
+                ir = max(2, r // 2)
+                pygame.draw.polygon(screen, theme.lighten(color, 0.55),
+                                    [(x, y - ir), (x + ihw, y), (x, y + ir),
+                                     (x - ihw, y)])
+                pygame.draw.circle(screen, (250, 250, 252), (x, y), 1)

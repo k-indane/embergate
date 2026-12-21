@@ -49,7 +49,9 @@ class Projectile:
         self.weapon = weapon
         self.alive = True
         if color is None:
-            color = (255, 233, 176) if owner == "player" else (255, 74, 60)
+            # Night City tracers: cyan-white player bolts, hot red-magenta
+            # enemy orbs (collision radius and behavior unchanged)
+            color = (140, 235, 255) if owner == "player" else (255, 70, 90)
         self.color = color
 
 

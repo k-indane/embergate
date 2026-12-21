@@ -10,7 +10,7 @@ import random
 
 import pygame
 
-from .. import config
+from .. import config, theme
 
 
 class FX:
@@ -57,7 +57,7 @@ class FX:
                 "color": color,
             })
 
-    def chain(self, points, color=(170, 220, 255), life=0.12):
+    def chain(self, points, color=(190, 150, 255), life=0.12):
         self.beams.append({
             "points": [(float(p[0]), float(p[1])) for p in points],
             "color": color,
@@ -90,7 +90,7 @@ class FX:
             pos[0] + math.cos(angle) * 18.0,
             pos[1] + math.sin(angle) * 18.0,
         )
-        self.burst(tip, (255, 210, 122), 6, life=0.12,
+        self.burst(tip, (160, 235, 255), 6, life=0.12,
                    speed_lo=200.0, speed_hi=300.0)
 
     def update(self, dt):
@@ -124,10 +124,16 @@ class FX:
             rect = surf.get_rect(
                 center=(int(t["pos"][0]) + ox, int(t["pos"][1] - rise) + oy)
             )
+            # dark shadow copy keeps floats readable over trails/floor
+            shadow = font.render(t["text"], True, (8, 10, 14))
+            screen.blit(shadow, (rect.x + 1, rect.y + 1))
             screen.blit(surf, rect)
         for b in self.beams:
             pts = [(int(p[0]) + ox, int(p[1]) + oy) for p in b["points"]]
             if len(pts) >= 2:
+                # additive read: dim wide halo under the bright core
+                pygame.draw.lines(screen, theme.dim(b["color"], 0.35),
+                                  False, pts, 4)
                 pygame.draw.lines(screen, b["color"], False, pts, 2)
         for r in self.rings:
             k = r["age"] / r["life"]

@@ -399,8 +399,8 @@ class AttackExecutor:
                              parse_effects(hit.effect), heavy=True)
         g.add_shake(7.0, 0.22)
         audio.play("comet_impact")
-        g.fx.burst(point, (255, 154, 60), 24, life=0.5)
-        g.fx.ring(point, hit.radius, (255, 154, 60), life=0.3)
+        g.fx.burst(point, (255, 174, 43), 24, life=0.5)
+        g.fx.ring(point, hit.radius, (255, 174, 43), life=0.3)
         g.zones.append({
             "kind": "zone",
             "pos": point,
