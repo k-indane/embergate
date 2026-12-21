@@ -14,7 +14,7 @@ WINDOW_HEIGHT = 720
 FPS = 60
 STEP = 1.0 / 60.0
 TITLE = "Embergate — Trial Room"
-BG_COLOR = (18, 18, 26)
+BG_COLOR = (10, 12, 16)  # night-city deep night (behind the baked room)
 SEED = int(os.environ.get("EMBERGATE_SEED", "7"))
 
 # --- Player (§3.1) ---
@@ -150,7 +150,7 @@ GRADE_A_HITS = 5
 GRADE_B_TIME = 420.0
 HP_BAR_POS = (24.0, 664.0)    # §9
 HP_BAR_SIZE = (220.0, 16.0)
-HP_BAR_COLOR = (232, 74, 74)  # #E84A4A
+HP_BAR_COLOR = (240, 58, 58)  # #F03A3A glowing crimson
 
 # --- Hitstop / shake (§8.1, §8.2) ---
 HITSTOP_LIGHT = 0.040
@@ -255,8 +255,8 @@ ENEMY_STUCK_EPS = 0.1  # px moved per tick below which an enemy counts as stuck
 # Hexcaller (§6.2)
 HEX_HP = 40
 HEX_RADIUS = 13.0
-HEX_COLOR = (155, 92, 255)  # #9B5CFF
-HEX_ORB_COLOR = (185, 130, 255)
+HEX_COLOR = (168, 85, 255)  # #A855FF violet plating
+HEX_ORB_COLOR = (200, 140, 255)
 HEX_WALK = 120.0
 HEX_RETREAT = 150.0
 HEX_STRAFE = 95.0
@@ -289,7 +289,7 @@ HEX_EVADE_COOLDOWN = 1.2
 # Iron Acolyte (§6.3)
 ACOL_HP = 90
 ACOL_RADIUS = 18.0
-ACOL_COLOR = (196, 106, 60)  # #C46A3C
+ACOL_COLOR = (255, 138, 61)  # #FF8A3D heavy-bot hazard accent
 ACOL_WALK = 150.0
 ACOL_CHARGE_SPEED = 420.0
 ACOL_SLAM_CD = 1.4
@@ -330,7 +330,7 @@ ACOL_EVADE_COOLDOWN = 0.8
 # Stalker (§6.4)
 STALK_HP = 26
 STALK_RADIUS = 10.0
-STALK_COLOR = (127, 232, 74)  # #7FE84A
+STALK_COLOR = (108, 255, 59)  # #6CFF3B toxic-green spider drone
 STALK_ORBIT_SPEED = 190.0
 STALK_CHASE_SPEED = 210.0
 STALK_LUNGE_SPEED = 520.0
@@ -352,19 +352,20 @@ STALK_EVADE_TIME = 0.15
 STALK_EVADE_SPEED = 267.0
 STALK_EVADE_COOLDOWN = 0.7
 
-# --- Colors ---
-FLOOR_COLOR = (24, 24, 34)
-WALL_COLOR = (58, 58, 74)
-PILLAR_COLOR = (104, 94, 136)  # visual pass: reads against the dark floor
-PLAYER_COLOR = (255, 210, 122)
-DODGE_COLOR = (120, 220, 255)
-AIM_COLOR = (130, 130, 145)
-DOOR_LOCKED_COLOR = (255, 74, 60)
-DOOR_OPEN_COLOR = (255, 233, 176)
-TELEGRAPH_RED = (255, 74, 60)
+# --- Colors (Night City retheme; spec §1-§5. Gameplay values above are
+# untouched — these are presentation constants only.) ---
+FLOOR_COLOR = (19, 24, 30)  # #13181E dark desaturated walkable asphalt
+WALL_COLOR = (26, 31, 38)
+PILLAR_COLOR = (104, 110, 106)  # weathered concrete overpass pillar
+PLAYER_COLOR = (232, 168, 56)  # #E8A838 amber-gold armored street jacket
+DODGE_COLOR = (0, 229, 255)  # #00E5FF dash cyan
+AIM_COLOR = (255, 54, 54)  # #FF3636 laser sightline
+DOOR_LOCKED_COLOR = (255, 54, 54)  # #FF3636 crimson laser grid
+DOOR_OPEN_COLOR = (255, 214, 150)  # warm light beyond the open gate
+TELEGRAPH_RED = (255, 54, 54)  # #FF3636
 PORTAL_COLOR = (255, 150, 60)  # spawn portal rune ring (§6.1)
 PORTAL_CORE = (255, 233, 176)  # portal inner glyph
-NUM_WHITE = (255, 255, 255)
-NUM_GOLD = (255, 210, 122)
+NUM_WHITE = (235, 242, 250)
+NUM_GOLD = (255, 174, 43)  # #FFAE2B
 NUM_ORANGE = (255, 150, 60)
 NUM_RED = (255, 90, 80)

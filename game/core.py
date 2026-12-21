@@ -5,7 +5,6 @@ the simulation through InputState and Game.step() directly, with no clock
 and no window events.
 """
 
-import math
 import os
 import random
 from dataclasses import dataclass
@@ -13,18 +12,20 @@ from enum import Enum
 
 import pygame
 
-from . import audio, config
+from . import audio, config, theme
 from .entities.enemies import (render as render_enemies, update_enemies,
                                update_portals)
 from .entities.pickups import drop_coins
 from .entities.pickups import render as render_pickups
 from .entities.pickups import update_pickups
-from .entities.player import Player
+from .entities.player import Player, render as render_player
 from .entities.projectiles import update_projectiles
 from .mathx import Vec2
 from .systems import combat, ui
+from .systems.atmosphere import Atmosphere
 from .systems.camera import Shake
 from .systems.fx import FX
+from .systems.scene import Scene, spec_from_config
 from .systems.waves import WaveDirector
 from .world import Arena
 
@@ -67,7 +68,8 @@ class Game:
             os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
             os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
         pygame.init()
-        ui.reset_cache()  # fonts/overlays from a previous quit are stale
+        ui.reset_cache()     # fonts/overlays from a previous quit are stale
+        theme.reset_cache()  # theme font caches go stale the same way
         audio.reset()     # mixer Sounds from a previous quit are stale
         self.headless = headless
         self.screen = pygame.display.set_mode(
@@ -75,8 +77,14 @@ class Game:
         )
         pygame.display.set_caption(config.TITLE)
         self.clock = pygame.time.Clock()
-        self.rng = random.Random(config.SEED if seed is None else seed)
+        seed_val = config.SEED if seed is None else seed
+        self.rng = random.Random(seed_val)
         self.arena = Arena()
+        # Night City room: the static kit is baked once per room load
+        # (spec §6); a procedural generator would emit a new RoomSpec.
+        self.scene = Scene(spec_from_config(seed_val))
+        self.scene.bake()
+        self.atmos = Atmosphere()
         self.player = Player(game=self)
         self.input = InputState()
         self.camera = Shake(self.rng)
@@ -186,62 +194,18 @@ class Game:
     # --- Rendering ---
 
     def render(self) -> None:
+        """Night City draw order (spec §6): (1+2) baked static room with
+        puddle reflection masks, (3) props/cover dynamics, (4) entities
+        with additive glow, (5) atmosphere, (6) steel HUD overlay."""
         ox, oy = (int(round(c)) for c in self.camera.offset)
         s = self.screen
+        t = self.stats["time"]
+        # (1)+(2) static room: asphalt, curbs, markings, perimeter
+        # storefronts, cover, puddle neon masks — baked once, one blit.
         s.fill(config.BG_COLOR)
-        # Floor
-        pygame.draw.rect(
-            s,
-            config.FLOOR_COLOR,
-            (
-                int(config.PLAY_LEFT) + ox,
-                int(config.PLAY_TOP) + oy,
-                int(config.PLAY_RIGHT - config.PLAY_LEFT),
-                int(config.PLAY_BOTTOM - config.PLAY_TOP),
-            ),
-        )
-        # Walls
-        w = int(config.WALL_THICKNESS)
-        pygame.draw.rect(s, config.WALL_COLOR, (ox, oy, config.WINDOW_WIDTH, w))
-        pygame.draw.rect(
-            s, config.WALL_COLOR,
-            (ox, int(config.PLAY_BOTTOM) + oy, config.WINDOW_WIDTH, w),
-        )
-        pygame.draw.rect(s, config.WALL_COLOR, (ox, oy, w, config.WINDOW_HEIGHT))
-        rx = int(config.PLAY_RIGHT) + ox
-        pygame.draw.rect(s, config.WALL_COLOR, (rx, oy, w, int(config.DOOR_Y0)))
-        pygame.draw.rect(
-            s, config.WALL_COLOR,
-            (rx, int(config.DOOR_Y1) + oy, w,
-             config.WINDOW_HEIGHT - int(config.DOOR_Y1)),
-        )
-        # Door (§7.4: locked seal, slide animation, light spill beyond)
-        door = self.arena.door
-        if door.open:
-            y0 = int(config.DOOR_Y0) + oy
-            gap = int(config.DOOR_Y1 - config.DOOR_Y0)
-            h = int(gap * (1.0 - door.anim))
-            band = (gap - h) // 2  # warm light in the revealed part
-            if band > 0:
-                warm = (128, 100, 50)
-                pygame.draw.rect(s, warm, (rx, y0, w, band))
-                pygame.draw.rect(s, warm, (rx, y0 + gap - band, w, band))
-            if h > 0:
-                cy = y0 + gap // 2
-                pygame.draw.rect(s, config.DOOR_OPEN_COLOR,
-                                 (rx, cy - h // 2, w, h))
-        else:
-            pygame.draw.rect(
-                s, config.DOOR_LOCKED_COLOR,
-                (rx, int(config.DOOR_Y0) + oy, w,
-                 int(config.DOOR_Y1 - config.DOOR_Y0)),
-            )
-        # Pillars
-        for px, py in config.PILLARS:
-            pygame.draw.circle(
-                s, config.PILLAR_COLOR,
-                (int(px) + ox, int(py) + oy), int(config.PILLAR_RADIUS),
-            )
+        self.scene.draw_static(s, ox, oy)
+        # (3) cover/prop dynamics: pillar lights, beacons, exit gate
+        self.scene.draw_dynamic(s, ox, oy, t, self.arena.door)
         # Pickups: coins, hearts, runes (§7.3)
         render_pickups(self, s, (ox, oy))
         # Zones (flame telegraph, comet residue)
@@ -250,38 +214,33 @@ class Game:
             if z["kind"] == "flame":
                 prog = 1.0 - max(0.0, z["delay"]) / z["total_delay"]
                 r = max(3, int(z["radius"] * (0.35 + 0.65 * prog)))
-                pygame.draw.circle(s, (96, 28, 24), (zx, zy), r)  # filled
+                pygame.draw.circle(s, (88, 26, 22), (zx, zy), r)  # filled
                 pygame.draw.circle(s, config.TELEGRAPH_RED, (zx, zy), r, 2)
+                pygame.draw.circle(s, theme.dim(theme.LASER_RED, 0.30),
+                                   (zx, zy), max(2, r - 3), 1)
             else:
-                pygame.draw.circle(s, (118, 56, 18),
-                                   (zx, zy), int(z["radius"]))  # residue fill
-                pygame.draw.circle(s, (255, 122, 42),
+                pygame.draw.circle(s, (110, 52, 18),
+                                   (zx, zy), int(z["radius"]))  # residue
+                pygame.draw.circle(s, (255, 140, 50),
                                    (zx, zy), int(z["radius"]), 2)
-        # Enemies: portals, windup telegraphs, bodies (§8.4)
+                pygame.draw.circle(s, theme.dim((255, 140, 50), 0.35),
+                                   (zx, zy), max(2, int(z["radius"]) - 4), 1)
+        # (4) enemies, projectiles, player + laser sight — additive glow
         render_enemies(self, s, (ox, oy))
-        # Projectiles
         for pr in self.projectiles:
-            pygame.draw.circle(
-                s, pr.color,
-                (int(pr.pos[0]) + ox, int(pr.pos[1]) + oy),
-                max(2, int(pr.radius)),
-            )
-        # Player
-        p = self.player
-        px, py = int(p.pos[0]) + ox, int(p.pos[1]) + oy
-        color = config.DODGE_COLOR if p.dodging else config.PLAYER_COLOR
-        pygame.draw.circle(s, color, (px, py), int(p.radius))
-        tip = (
-            px + int(math.cos(p.aim) * (p.radius + 8)),
-            py + int(math.sin(p.aim) * (p.radius + 8)),
-        )
-        pygame.draw.line(s, color, (px, py), tip, 3)
-        # Reticle (§2: the ring is the aim cue; no laser line)
-        mx, my = int(self.input.mouse[0]) + ox, int(self.input.mouse[1]) + oy
-        pygame.draw.circle(s, config.AIM_COLOR, (mx, my), 6, 1)
-        # Floating text, particles, beams
+            px, py = int(pr.pos[0]) + ox, int(pr.pos[1]) + oy
+            r = max(2, int(pr.radius))
+            pygame.draw.circle(s, theme.dim(pr.color, 0.30), (px, py),
+                               r + 3, 1)  # halo
+            pygame.draw.circle(s, pr.color, (px, py), r)
+            pygame.draw.circle(s, theme.lighten(pr.color, 0.6), (px, py),
+                               max(1, r // 2))  # hot core
+        render_player(self, s, (ox, oy))
+        # Floating text, particles, beams (§8.3)
         self.fx.render(s, (ox, oy))
-        # HUD and overlays (§9, §7.4)
+        # (5) atmosphere: steam wisps, rain streaks, cables, vignette
+        self.atmos.draw(s, ox, oy, t, self.scene)
+        # (6) steel HUD overlay and screens (§9, §7.4)
         if self.state is State.END:
             ui.draw_end_screen(self, s)
         else:

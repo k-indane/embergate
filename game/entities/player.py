@@ -8,7 +8,9 @@ defensive timers.
 
 import math
 
-from .. import audio, config
+import pygame
+
+from .. import audio, config, theme
 from ..mathx import Vec2, angle_to, clamp_len, vadd, vlength, vscale, vunit
 from .weapons import AttackExecutor
 
@@ -174,3 +176,87 @@ class Player:
             self.hp = 0.0
             self.alive = False
         return dealt
+
+
+def render(game, screen, offset):
+    """Edgerunner (spec §4): top-down mercenary in an amber-gold armored
+    street jacket (#E8A838) with a directional weapon and the sharp thin
+    red laser sightline (#FF3636) to the cursor. Pure presentation — the
+    hitbox (config.PLAYER_RADIUS), movement, and controls are unchanged.
+    """
+    p = game.player
+    ox, oy = offset
+    x = int(p.pos[0]) + ox
+    y = int(p.pos[1]) + oy
+    r = int(p.radius)
+    ca, sa = math.cos(p.aim), math.sin(p.aim)
+    pa, pb = -sa, ca  # perpendicular to aim
+
+    # ground shadow
+    pygame.draw.ellipse(screen, theme.SHADOW,
+                        (x - r, y - r + 5, 2 * r, 2 * r - 4))
+    # riposte buff aura (perfect dodge window)
+    if p.riposte_t > 0.0:
+        theme.glow(screen, (x, y), r + 1, theme.GOLD_BRIGHT, rings=2, step=3)
+
+    # body: dodge reads cyan, mercy blinks white, else the amber jacket
+    if p.dodging:
+        body = config.DODGE_COLOR
+    elif p.mercy_t > 0.0 and (game.ticks // 4) % 2 == 0:
+        body = (246, 249, 253)
+    else:
+        body = config.PLAYER_COLOR
+    pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+    pygame.draw.circle(screen, body, (x, y), r)
+    # chest plate + back pack oriented along the aim
+    cx0, cy0 = x + ca * r * 0.3, y + sa * r * 0.3
+    plate = theme.mix(body, (0, 0, 0), 0.30)
+    pygame.draw.polygon(screen, plate, [
+        (cx0 + pa * 5, cy0 + pb * 5),
+        (cx0 + ca * 5, cy0 + sa * 5),
+        (cx0 - pa * 5, cy0 - pb * 5),
+        (cx0 - ca * 4, cy0 - sa * 4),
+    ])
+    bx0, by0 = x - ca * r * 0.5, y - sa * r * 0.5
+    pygame.draw.polygon(screen, theme.mix(body, (0, 0, 0), 0.45), [
+        (bx0 + pa * 4, by0 + pb * 4),
+        (bx0 - pa * 4, by0 - pb * 4),
+        (bx0 - pa * 4 - ca * 4, by0 - pb * 4 - sa * 4),
+        (bx0 + pa * 4 - ca * 4, by0 + pb * 4 - sa * 4),
+    ])
+    # shoulder pads
+    for sgn in (1, -1):
+        sx = x + pa * sgn * r * 0.72 + ca * r * 0.1
+        sy = y + pb * sgn * r * 0.72 + sa * r * 0.1
+        pygame.draw.circle(screen, theme.OUTLINE, (int(sx), int(sy)),
+                           int(r * 0.42) + 1)
+        pygame.draw.circle(screen, theme.mix(body, (0, 0, 0), 0.32),
+                           (int(sx), int(sy)), int(r * 0.42))
+    # helmet + cyan visor facing the aim
+    hx, hy = x + ca * r * 0.18, y + sa * r * 0.18
+    pygame.draw.circle(screen, (28, 32, 38), (int(hx), int(hy)),
+                       int(r * 0.55))
+    vx, vy = int(x + ca * r * 0.45), int(y + sa * r * 0.45)
+    pygame.draw.circle(screen, theme.NEON_CYAN, (vx, vy), 2)
+    theme.glow(screen, (vx, vy), 2, theme.NEON_CYAN, rings=1, step=2)
+    # directional weapon
+    w0 = (x + ca * (r - 6), y + sa * (r - 6))
+    w1 = (x + ca * (r + 10), y + sa * (r + 10))
+    pygame.draw.line(screen, (24, 26, 31), w0, w1, 4)
+    pygame.draw.line(screen, (74, 80, 88),
+                     (w0[0] + pa, w0[1] + pb), (w1[0] + pa, w1[1] + pb), 1)
+
+    # laser sightline: sharp thin glowing red from muzzle to cursor (§4)
+    mx, my = game.input.mouse
+    target = (mx + ox, my + oy)
+    muzzle = (x + ca * (r + 10), y + sa * (r + 10))
+    pygame.draw.line(screen, theme.dim(config.AIM_COLOR, 0.30),
+                     muzzle, target, 3)
+    pygame.draw.line(screen, config.AIM_COLOR, muzzle, target, 1)
+    theme.glow(screen, (int(muzzle[0]), int(muzzle[1])), 2,
+               config.AIM_COLOR, rings=1, step=2)
+    # impact reticle at the cursor (the ring is the aim cue)
+    pygame.draw.circle(screen, config.AIM_COLOR,
+                       (int(target[0]), int(target[1])), 6, 1)
+    pygame.draw.circle(screen, config.AIM_COLOR,
+                       (int(target[0]), int(target[1])), 1)
