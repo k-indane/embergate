@@ -12,7 +12,7 @@ def make_game() -> Game:
 def test_accelerates_to_max_speed():
     g = make_game()
     g.input.move = (1.0, 0.0)
-    for _ in range(8):  # 8/60 ≈ 0.133 s > 0.131 s to top speed
+    for _ in range(8):  # 8/60 ≈ 0.133 s >> 0.035 s (340/9600) to top speed
         g.step()
     assert vlength(g.player.vel) >= config.PLAYER_MAX_SPEED - 2.0
 
@@ -23,7 +23,7 @@ def test_friction_stops_player():
     for _ in range(30):
         g.step()
     g.input.move = (0.0, 0.0)
-    for _ in range(11):  # 340/2000 = 0.17 s ≈ 10.2 ticks
+    for _ in range(11):  # 340/5600 ≈ 0.061 s ≈ 3.7 ticks; 11 is ample
         g.step()
     assert vlength(g.player.vel) < 1.0
 

@@ -35,11 +35,11 @@ def test_coin_magnet_pulls_and_collects():
 def test_heart_heals_and_caps():
     g = make_game()
     g.player.pos = (200.0, 360.0)
-    g.player.hp = 50.0
+    g.player.hp = config.PLAYER_HP - config.HEART_HP - 5.0  # room for a heart
     g.pickups.append(Heart((200.0, 360.0)))
     g.step()
-    assert g.player.hp == 75.0
-    g.player.hp = 90.0
+    assert g.player.hp == config.PLAYER_HP - 5.0  # healed, under the cap
+    g.player.hp = config.PLAYER_HP - 5.0
     g.pickups.append(Heart((200.0, 360.0)))
     g.step()
     assert g.player.hp == float(config.PLAYER_HP)

@@ -92,7 +92,7 @@ def test_player_damage_feedback():
     g = make_game()
     dealt = combat.damage_player(g, 12.0, kb_dir=(-1.0, 0.0))
     assert dealt == 12.0
-    assert g.player.hp == 88.0
+    assert g.player.hp == config.PLAYER_HP - 12.0
     assert g.stats["hits_taken"] == 1
     assert g.freeze > 0.0  # hitstop fired
 

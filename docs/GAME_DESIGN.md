@@ -54,11 +54,11 @@ No meta-progression, no saves, no second room. Restart resets everything determi
 
 | Property | Value |
 |---|---|
-| Max HP | 100 (hearts heal +25, capped at 100) |
+| Max HP | 50 (hearts heal +25, capped at 50) |
 | Radius | 14 |
 | Max move speed | 340 |
-| Acceleration | 2600 (toward input direction) |
-| Friction (no input) | 2000 deceleration |
+| Acceleration | 9600 (toward input direction) |
+| Friction (no input) | 5600 deceleration |
 | Mercy i-frames after taking damage | 0.40 (no dodge, no stack with dodge) |
 | Knockback received when hit | 180 impulse, decays at 600/s² |
 
@@ -71,7 +71,7 @@ else:           speed = max(0, |vel| - FRICTION * dt);  vel = unit(vel) * speed 
 pos += vel * dt;  resolve vs walls/pillars (push-out)
 ```
 
-Time to max speed from standstill: 340/2600 ≈ **0.131 s**. Time to full stop: ≈ 0.17 s.
+Time to max speed from standstill: 340/9600 ≈ **0.035 s**. Time to full stop: ≈ 0.061 s.
 Facing angle = atan2(mouse − player center), updated every frame regardless of movement.
 
 ### 3.2 Dodge (Shift) — the core skill axis
@@ -660,7 +660,7 @@ Headless: pytest with `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`; synthetic i
 
 | Mechanic | Test(s) | Method |
 |---|---|---|
-| Movement | `test_movement.py` | 60-step sim: reaches 340 ± 2 in 0.131 s; friction stops in ≈ 0.17 s; diagonal input magnitude = 1 |
+| Movement | `test_movement.py` | 60-step sim: reaches 340 ± 2 in ≈ 0.035 s; friction stops in ≈ 0.061 s; diagonal input magnitude = 1 |
 | Dodge | `test_dodge.py` | i-frames cover [0, 0.18]; damage during window = 0; cooldown 0.55 from end; attack after 0.12 cancels i-frames; buffered attack fires at end |
 | Perfect dodge | `test_combat.py` | overlapping active hitbox during i-frames → 0 dmg, riposte flag, +30 % on next landed hit, cooldown refund 0.15 |
 | Combo timing | `test_weapons.py` | hit 2 accepted only inside window else reset; 0.25 buffer fires at legal moment; per-hit damage/knockback match tables |
@@ -668,7 +668,7 @@ Headless: pytest with `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`; synthetic i
 | Statuses | `test_combat.py` | burn ticks 3 × 3 over 3 s, refresh not stack; stagger blocks AI transitions |
 | Enemy FSM | `test_ai.py` | synthetic distances → APPROACH/STRAFE/RETREAT thresholds exact; Hexcaller hold-fire during player dodge < 60 % windup; Acolyte charge wall-stop self-stagger; Stalker lunge dodged through → +0.25 recover |
 | Waves | `test_waves.py` | spawn schedule/delays; wave advance on clear; cache → rune pick → door → walk-through → END sequence |
-| Loot | `test_loot.py` | coin magnet accelerates, pickup increments counter; hearts cap at 100; rune effects apply (Edge +20 % dmg measured via test hit) |
+| Loot | `test_loot.py` | coin magnet accelerates, pickup increments counter; hearts cap at 50; rune effects apply (Edge +20 % dmg measured via test hit) |
 | Determinism | `test_determinism.py` | same seed → identical state hash after 600 simulated steps |
 | Attack tokens | `test_ai.py` | 3 enemies ready to wind up at once → exactly 2 enter WINDUP; the third defers and keeps moving |
 | Dodge rate limit | `test_ai.py` | forced EVADE three times within 2 s → the third is suppressed |
@@ -726,7 +726,7 @@ whole thing testable headless.
 | 1 | Top-down 2D, WASD + mouse aim | §2, §3.1 |
 | 2 | 3 unique weapons (ranged / melee w/ forward attack + combos / mage) | §4.1–4.3 (lunges: §4.2) |
 | 3 | 3-hit combo + distinct heavy per weapon; no one-block hits | §4.1–4.4 tables |
-| 4 | Movement: acceleration, responsiveness | §3.1 (2600/2000/340) |
+| 4 | Movement: acceleration, responsiveness | §3.1 (9600/5600/340) |
 | 5 | Shift dodge i-frames, interacts with AI | §3.2, §3.3, §6.5 |
 | 6 | ≥ 2 enemy types (ranged + melee), moving/attacking/dodging AI | §6.2–6.4 (3 types, FSMs, EVADE states) |
 | 7 | Room → waves → loot → door → walk through → end screen | §1, §7 |

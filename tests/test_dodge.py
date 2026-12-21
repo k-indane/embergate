@@ -112,10 +112,10 @@ def test_mercy_iframes_after_hit():
     g = make_game()
     p = g.player
     assert p.hurt(10.0) == 10.0
-    assert p.hp == 90.0
+    assert p.hp == config.PLAYER_HP - 10.0
     assert p.mercy_t > 0.0
     assert p.hurt(10.0) == 0.0  # mercy blocks the next hit
-    assert p.hp == 90.0
+    assert p.hp == config.PLAYER_HP - 10.0
 
 
 def test_knockback_impulse_and_decay():
