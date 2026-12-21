@@ -127,3 +127,16 @@ def test_knockback_impulse_and_decay():
     for _ in range(20):  # 180/600 = 0.3 s = 18 ticks
         g.step()
     assert p.kb == (0.0, 0.0)
+
+
+def test_dodge_emits_afterimage_ghosts():
+    """§8.3: a ghost every 0.03 s across the 0.18 s dodge, pruned after 0.25 s."""
+    g = make_game()
+    g.input.dodge = True
+    g.step()
+    for _ in range(10):  # the dodge lasts ~11 ticks
+        g.step()
+    assert len(g.fx.ghosts) >= 4  # ~5 emissions during the dodge
+    for _ in range(30):
+        g.step()
+    assert len(g.fx.ghosts) == 0  # faded out and pruned

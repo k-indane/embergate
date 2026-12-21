@@ -10,6 +10,8 @@ import random
 
 import pygame
 
+from .. import config
+
 
 class FX:
     def __init__(self, rng=None, max_particles: int = 512):
@@ -19,6 +21,7 @@ class FX:
         self.particles: list = []
         self.beams: list = []
         self.rings: list = []
+        self.ghosts: list = []
         self._font = None
 
     def _rand(self):
@@ -71,6 +74,17 @@ class FX:
             "life": life,
         })
 
+    def ghost(self, pos, color, radius, life=0.25, alpha=0.45):
+        """Dodge afterimage (§8.3): a stationary fade-out circle."""
+        self.ghosts.append({
+            "pos": (float(pos[0]), float(pos[1])),
+            "color": color,
+            "radius": int(radius),
+            "age": 0.0,
+            "life": life,
+            "alpha": alpha,
+        })
+
     def muzzle_flash(self, pos, angle):
         tip = (
             pos[0] + math.cos(angle) * 18.0,
@@ -97,6 +111,9 @@ class FX:
         for r in self.rings:
             r["age"] += dt
         self.rings = [r for r in self.rings if r["age"] < r["life"]]
+        for gh in self.ghosts:
+            gh["age"] += dt
+        self.ghosts = [gh for gh in self.ghosts if gh["age"] < gh["life"]]
 
     def render(self, screen, offset):
         ox, oy = offset
@@ -118,6 +135,16 @@ class FX:
             pygame.draw.circle(
                 screen, r["color"],
                 (int(r["pos"][0]) + ox, int(r["pos"][1]) + oy), radius, 2,
+            )
+        floor = config.FLOOR_COLOR
+        for gh in self.ghosts:
+            a = gh["alpha"] * max(0.0, 1.0 - gh["age"] / gh["life"])
+            col = tuple(int(floor[i] + (gh["color"][i] - floor[i]) * a)
+                        for i in range(3))
+            pygame.draw.circle(
+                screen, col,
+                (int(gh["pos"][0]) + ox, int(gh["pos"][1]) + oy),
+                gh["radius"],
             )
         for pt in self.particles:
             pygame.draw.circle(

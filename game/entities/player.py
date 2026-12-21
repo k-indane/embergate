@@ -31,6 +31,7 @@ class Player:
         # Dodge (§3.2)
         self.dodging: bool = False
         self.dodge_t: float = 0.0
+        self.ghost_t: float = 0.0  # afterimage emission accumulator (§8.3)
         self.dodge_dir: Vec2 = (1.0, 0.0)
         self.dodge_cd: float = 0.0
         self.buffered_attack: str | None = None
@@ -81,6 +82,13 @@ class Player:
         if self.dodging:
             self.dodge_t += dt
             self.vel = vscale(self.dodge_dir, self._dodge_speed())
+            # Afterimage ghost every 0.03 s (§8.3)
+            self.ghost_t += dt
+            if self.ghost_t >= config.DODGE_GHOST_INTERVAL:
+                self.ghost_t = 0.0
+                if self.game is not None:
+                    self.game.fx.ghost(self.pos, config.DODGE_COLOR,
+                                       radius=int(self.radius))
             if self.dodge_t >= config.DODGE_DURATION:
                 self.dodging = False
                 self.dodge_cd = self._dodge_cooldown()
@@ -118,6 +126,7 @@ class Player:
             self.dodge_dir = (math.cos(self.aim), math.sin(self.aim))
         self.dodging = True
         self.dodge_t = 0.0
+        self.ghost_t = 0.0
         self.buffered_attack = None
         self.atk.on_dodge_start()
         audio.play("dodge")

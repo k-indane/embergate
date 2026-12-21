@@ -956,11 +956,11 @@ def _render_portals(game, screen, ox, oy):
 def _render_telegraph(self, screen, ox, oy):
     if self.state != WINDUP:
         if self.state == ATTACK and self.attack == "slam":
-            pts = _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
-                              config.ACOL_SLAM_ARC)
-            pygame.draw.polygon(
-                screen, config.TELEGRAPH_RED,
-                [(int(x) + ox, int(y) + oy) for x, y in pts], 3)
+            pts = [(int(x) + ox, int(y) + oy) for x, y in
+                   _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
+                               config.ACOL_SLAM_ARC)]
+            pygame.draw.polygon(screen, _tele_color(0.55), pts)  # impact flash
+            pygame.draw.polygon(screen, config.TELEGRAPH_RED, pts, 3)
         return
     prog = self.state_t / self.windup_total if self.windup_total > 0 else 1.0
     inten = _pulse(prog)
@@ -970,15 +970,16 @@ def _render_telegraph(self, screen, ox, oy):
     y = int(self.pos[1]) + oy
     if self.attack == "orb":
         r = max(4, int(30 * (1.0 - prog) + 8))
+        pygame.draw.circle(screen, _tele_color(0.18), (x, y), r)  # filled
         pygame.draw.circle(screen, color, (x, y), r, 2)
         end = (x + int(self.locked_dir[0] * 100), y + int(self.locked_dir[1] * 100))
         pygame.draw.line(screen, _tele_color(0.3), (x, y), end, 1)
     elif self.attack == "slam":
-        pts = _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
-                          config.ACOL_SLAM_ARC)
-        pygame.draw.polygon(screen, color,
-                            [(int(px) + ox, int(py) + oy) for px, py in pts],
-                            width)
+        pts = [(int(px) + ox, int(py) + oy) for px, py in
+               _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
+                           config.ACOL_SLAM_ARC)]
+        pygame.draw.polygon(screen, _tele_color(0.30), pts)  # filled wedge
+        pygame.draw.polygon(screen, color, pts, width)       # bright rim
     elif self.attack == "charge":
         length = config.ACOL_CHARGE_SPEED * config.ACOL_CHARGE_TIME
         end = (x + int(self.locked_dir[0] * length),

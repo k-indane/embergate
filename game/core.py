@@ -250,8 +250,11 @@ class Game:
             if z["kind"] == "flame":
                 prog = 1.0 - max(0.0, z["delay"]) / z["total_delay"]
                 r = max(3, int(z["radius"] * (0.35 + 0.65 * prog)))
+                pygame.draw.circle(s, (96, 28, 24), (zx, zy), r)  # filled
                 pygame.draw.circle(s, config.TELEGRAPH_RED, (zx, zy), r, 2)
             else:
+                pygame.draw.circle(s, (118, 56, 18),
+                                   (zx, zy), int(z["radius"]))  # residue fill
                 pygame.draw.circle(s, (255, 122, 42),
                                    (zx, zy), int(z["radius"]), 2)
         # Enemies: portals, windup telegraphs, bodies (§8.4)
