@@ -355,7 +355,7 @@ STALK_EVADE_COOLDOWN = 0.7
 # --- Colors ---
 FLOOR_COLOR = (24, 24, 34)
 WALL_COLOR = (58, 58, 74)
-PILLAR_COLOR = (86, 78, 108)
+PILLAR_COLOR = (104, 94, 136)  # visual pass: reads against the dark floor
 PLAYER_COLOR = (255, 210, 122)
 DODGE_COLOR = (120, 220, 255)
 AIM_COLOR = (130, 130, 145)

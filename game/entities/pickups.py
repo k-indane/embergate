@@ -16,9 +16,9 @@ from ..mathx import vadd, vdist, vsub, vscale, vunit
 COIN_COLOR = (255, 215, 0)  # #FFD700 (§8.3 coin sparkle)
 HEART_COLOR = (232, 74, 74)
 RUNE_COLORS = {
-    "edge": (255, 210, 122),
-    "haste": (120, 220, 255),
-    "timing": (155, 92, 255),
+    "edge": (255, 214, 130),
+    "haste": (140, 228, 255),
+    "timing": (182, 124, 255),
 }
 
 
@@ -135,6 +135,11 @@ def render(game, screen, offset):
                                    (x, y), max(2, int(10 * k)), 2)
             else:
                 pulse = 1.0 + 0.15 * math.sin(game.stats["time"] * 4.0)
-                pygame.draw.circle(screen, color, (x, y),
-                                   max(3, int(9 * pulse)), 2)
+                r = max(4, int(11 * pulse))
+                # Pseudo-glow halo: concentric dimmed rings (§9 readability)
+                pygame.draw.circle(screen, tuple(int(c * 0.35) for c in color),
+                                   (x, y), r + 8, 1)
+                pygame.draw.circle(screen, tuple(int(c * 0.65) for c in color),
+                                   (x, y), r + 4, 1)
+                pygame.draw.circle(screen, color, (x, y), r, 2)
                 pygame.draw.circle(screen, color, (x, y), 2)

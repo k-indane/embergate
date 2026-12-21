@@ -215,12 +215,19 @@ class Game:
             (rx, int(config.DOOR_Y1) + oy, w,
              config.WINDOW_HEIGHT - int(config.DOOR_Y1)),
         )
-        # Door (§7.4: locked seal, then a slide animation on open)
+        # Door (§7.4: locked seal, slide animation, light spill beyond)
         door = self.arena.door
         if door.open:
-            h = int((config.DOOR_Y1 - config.DOOR_Y0) * (1.0 - door.anim))
-            cy = int((config.DOOR_Y0 + config.DOOR_Y1) / 2) + oy
+            y0 = int(config.DOOR_Y0) + oy
+            gap = int(config.DOOR_Y1 - config.DOOR_Y0)
+            h = int(gap * (1.0 - door.anim))
+            band = (gap - h) // 2  # warm light in the revealed part
+            if band > 0:
+                warm = (128, 100, 50)
+                pygame.draw.rect(s, warm, (rx, y0, w, band))
+                pygame.draw.rect(s, warm, (rx, y0 + gap - band, w, band))
             if h > 0:
+                cy = y0 + gap // 2
                 pygame.draw.rect(s, config.DOOR_OPEN_COLOR,
                                  (rx, cy - h // 2, w, h))
         else:

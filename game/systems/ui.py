@@ -93,6 +93,9 @@ def draw_hud(game, s):
     ab = config.WEAPONS[wi]
     ax, ay = w // 2, int(by + bh // 2)
     pygame.draw.rect(s, (40, 40, 52), (ax - 14, ay - 14, 28, 28))
+    pygame.draw.polygon(s, (255, 210, 122),
+                        [(ax, ay - 7), (ax + 7, ay), (ax, ay + 7),
+                         (ax - 7, ay)])
     if ab.ability_cooldown > 0.0 and p.atk.ability_cd[wi] > 0.0:
         frac_cd = p.atk.ability_cd[wi] / ab.ability_cooldown
         pygame.draw.arc(s, (150, 150, 170),
@@ -136,6 +139,9 @@ def draw_hud(game, s):
 
     # Rune prompt while the cache is out (§9): labels on hover.
     if waves.cache_active and not waves.door_opened:
+        prompt = _font(30).render("Choose your ember", True, (58, 44, 18))
+        s.blit(prompt, (config.WINDOW_WIDTH // 2 - prompt.get_width() // 2 + 2,
+                        202))
         _center_text(s, "Choose your ember", 30, config.NUM_GOLD, 200)
         mx, my = game.input.mouse
         for pk in game.pickups:
@@ -145,7 +151,7 @@ def draw_hud(game, s):
                     label = RUNE_LABELS[pk.key]
                     surf = _font(16).render(label, True, (235, 235, 245))
                     s.blit(surf, (int(pk.pos[0]) - surf.get_width() // 2,
-                                  int(pk.pos[1]) - 28))
+                                  int(pk.pos[1]) - 34))
 
 
 def draw_pause(game, s):
@@ -183,6 +189,7 @@ def _weapon_breakdown(game):
 
 
 def draw_end_screen(game, s):
+    s.fill(config.BG_COLOR)  # opaque: the arena must not bleed through
     st = game.stats
     victory = game.waves.victory
     title = "TRIAL COMPLETE" if victory else "TRIAL FAILED"
@@ -203,4 +210,4 @@ def draw_end_screen(game, s):
     for line in lines:
         _center_text(s, line, 26, (225, 225, 235), y)
         y += 38
-    _center_text(s, "R restart, Esc quit", 22, (160, 160, 175), y + 24)
+    _center_text(s, "R restart, Esc quit", 22, (198, 198, 210), y + 24)
