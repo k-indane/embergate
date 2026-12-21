@@ -146,20 +146,42 @@ def test_blade_heavy_aoe_and_cooldown():
     assert g.player.atk.current.kind == "heavy"
 
 
-def test_repeater_heavy_pierces_and_sunders():
+def test_repeater_heavy_scattershot():
+    # Close burst (§4.1): dummy 80 px ahead takes 5 of 7 pellets (hit window
+    # r13+r4 = 17; perp 0/7/14 for 0/±5/±10 deg, ±15 deg misses at 20.7).
+    # First pellet 8, the rest land Sunder-amplified at 10 -> 48 total.
     g = make_game()
-    d1 = DummyTarget((400.0, 360.0), hp=200.0)
-    d2 = DummyTarget((600.0, 360.0), hp=200.0)
-    g.enemies.extend([d1, d2])
-    g.input.mouse = (900.0, 360.0)
+    near = DummyTarget((280.0, 360.0), hp=200.0)
+    behind = DummyTarget((360.0, 360.0), hp=200.0)
+    g.enemies.extend([near, behind])
+    g.input.mouse = (600.0, 360.0)
     g.input.heavy = True
     g.step()
-    step_until(g, lambda g: d1.hp < 200.0, 60)
-    step_until(g, lambda g: d2.hp < 200.0, 30)
-    assert abs(d1.hp - 166.0) < 1e-6  # 34 each, beam pierces all
-    assert abs(d2.hp - 166.0) < 1e-6
-    assert d1.statuses.get("sunder", 0.0) > 0.0
-    assert d2.statuses.get("sunder", 0.0) > 0.0
+    step_until(g, lambda g: near.hp < 200.0, 90)
+    step_until(g, lambda g: len(g.projectiles) == 0, 120)
+    assert 200.0 - near.hp > 17.0  # more than the best single light hit
+    assert near.statuses.get("sunder", 0.0) > 0.0
+    assert behind.hp == 200.0  # pellets die on first hit: no pierce
+    # Range falloff: at 500 px only the centre pellet lands (8 < 11, the
+    # weakest light hit); at 800 px nothing lands (pellet reach ~540 px).
+    g2 = make_game()
+    mid = DummyTarget((700.0, 360.0), hp=200.0)
+    g2.enemies.append(mid)
+    g2.input.mouse = (600.0, 360.0)
+    g2.input.heavy = True
+    g2.step()
+    step_until(g2, lambda g2: len(g2.projectiles) > 0, 60)  # windup 0.35 s
+    step_until(g2, lambda g2: len(g2.projectiles) == 0, 120)
+    assert 0.0 < 200.0 - mid.hp <= 8.0
+    g3 = make_game()
+    far = DummyTarget((1000.0, 360.0), hp=200.0)
+    g3.enemies.append(far)
+    g3.input.mouse = (600.0, 360.0)
+    g3.input.heavy = True
+    g3.step()
+    step_until(g3, lambda g3: len(g3.projectiles) > 0, 60)
+    step_until(g3, lambda g3: len(g3.projectiles) == 0, 120)
+    assert far.hp == 200.0  # 800 px > 540 px reach
 
 
 def test_mage_chain_lightning_targets():
@@ -302,21 +324,23 @@ def test_projectile_dies_on_wall():
 
 def test_projectile_dies_on_pillar_before_wall():
     g = make_game()
-    g.player.pos = (200.0, 210.0)  # pillar (360, 210) sits on the path
+    g.player.pos = (280.0, 210.0)  # pillar (360, 210) inside the 30° cone
     g.input.mouse = (1000.0, 210.0)
     g.input.heavy = True
     g.step()
     step_until(g, lambda g: len(g.projectiles) > 0, 60)  # windup 0.35 s
     n = step_until(g, lambda g: len(g.projectiles) == 0, 120)
-    # Beam: pillar block ~6 ticks after spawn; the wall alone ~50.
+    # Scattershot: the whole cone pillar-blocks within a few ticks of spawn
+    # (15 px/tick); lifetime alone is 36 ticks, the wall ~63 out.
     assert n < 20
 
 
 def test_fast_projectile_swept_hits_small_target():
-    # Beam travels 20 px/tick; the r3 dummy gives an 8 px hit window.
-    # At offset 9 the discrete positions step over the window, so only
-    # swept (segment) collision connects. §10.4 no-tunneling rule.
-    for off in (0.0, 9.0):
+    # Pellets travel 15 px/tick; the r3 dummy + r4 pellet give a 7 px hit
+    # window (14 px wide), narrower than one step. At offset 7.5 the discrete
+    # positions (692.5, 707.5) step over the window, so only swept (segment)
+    # collision connects. §10.4 no-tunneling rule.
+    for off in (0.0, 7.5):
         g = make_game()
         g.player.pos = (200.0 + off, 360.0)
         d = DummyTarget((700.0, 360.0), radius=3.0, hp=100.0)
@@ -326,4 +350,4 @@ def test_fast_projectile_swept_hits_small_target():
         g.step()
         step_until(g, lambda g: d.hp < 100.0, 90)
         assert d.hp < 100.0, f"tunneled at offset {off}"
-        assert abs(d.hp - 66.0) < 1e-6  # 34
+        assert abs(d.hp - 92.0) < 1e-6  # 8: the centre pellet, first hit

@@ -139,16 +139,18 @@ Projectile stats (all hits): radius 4, speed 900, lifetime 0.69 (range ≈ 620),
 
 Burst total: 40 damage over ≈ 0.60 s + 0.30 recover ≈ 44 dps if every shot lands.
 
-**Heavy — "Piercing Round" (RMB), cooldown 1.5:**
+**Heavy — "Scattershot" (RMB), cooldown 1.5:**
 
 | Phase | Time | Details |
 |---|---|---|
-| Windup | 0.35 | Laser sight line drawn to first wall/pillar; charge SFX; player speed × 0.5 during windup |
-| Fire | instant | Beam projectile: radius 5, speed 1200, lifetime = full arena width, **pierces all enemies**, damage 34, knockback 120 along travel, applies **Sunder** (+25 % damage taken, 3 s) to every enemy hit |
+| Windup | 0.35 | Player speed × 0.5 during windup |
+| Fire | instant | 7 pellets in a 30° cone centred on facing: radius 4, speed 900, lifetime 0.6 (reach ≈ 540 px), damage 8 each, knockback 30 along travel; every pellet applies **Sunder** (+25 % damage taken, 3 s) on hit. Pellets **do not pierce** — each dies on its first target |
 | Recover | 0.20 | — |
 
-Effect identity: **line penetration + Sunder mark**. Clears a column, punishes stacked enemies, and opens a
-damage-amplification window for the mage's Comet.
+Effect identity: **close-range burst + Sunder mark**. Point-blank the cone lands 5 of 7 pellets and
+out-damages any single light hit; past ≈ 300 px the 30° spread widens beyond enemy radii and lands
+0–1 pellets (≤ 8 damage), below the weakest light hit (11). Still opens a damage-amplification
+window for the mage's Comet.
 
 **Ability — "Fan of Shots" (Space), cooldown 5.5:** fires 5 bolts in a 44° spread centered on facing
 (11° apart), each 8 damage, speed 820, radius 3, lifetime 0.5. No movement effect. Effect identity:
@@ -215,7 +217,7 @@ No damage. Effect identity: **pure mobility + repositioning behind enemies**.
 |---|---|---|---|
 | Hit shapes | 3 projectiles (hit 3 pierces) | 2 sectors + 1 rect | projectile + chain + delayed ground circle |
 | Rhythm | 0.14/0.16/0.30 | 0.28/0.28/0.48 | 0.16/0.20/0.38+delay |
-| Heavy effect | penetrating line | radial AoE + stagger | AoE + persistent burn zone |
+| Heavy effect | close-range pellet cone | radial AoE + stagger | AoE + persistent burn zone |
 | Mobility | recoil only | lunges on every hit | blink teleport |
 | Role | poke/punish | spacing/burst | zone control |
 
@@ -229,7 +231,7 @@ distinct shape — never "everything in one block".
 | Effect | Source | Rule |
 |---|---|---|
 | Burn | Mage hit 3, Comet zone | 3 dmg / 1.0 s tick, 3 s duration; refresh on reapply; ember particles |
-| Sunder | Repeater heavy (Piercing Round) | +25 % damage taken, 3 s; refresh on reapply; violet crackle |
+| Sunder | Repeater heavy (Scattershot) | +25 % damage taken, 3 s; refresh on reapply; violet crackle |
 | Stagger | Blade hit 3 (0.30), Spin Cleave (0.20), Comet (0.30), Acolyte wall-stop (self, 0.25) | Enemy cannot act (AI halts, velocity keeps decaying); white flash |
 | Riposte | Perfect dodge | Next landing player hit +30 %, expires 1.5 |
 | Mercy i-frames | Player taking damage | 0.40 invulnerability, red vignette pulse |

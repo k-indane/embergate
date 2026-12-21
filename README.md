@@ -42,11 +42,11 @@ Windows 11. The `EMBERGATE_SEED` env var overrides the run seed
 
 | Weapon | Role | Heavy | Ability |
 |---|---|---|---|
-| **Repeater** | ranged poke/punish | Piercing Round — piercing line, Sunder (+25% damage taken) | Fan of Shots — 5-bolt spread |
+| **Repeater** | ranged poke/punish | Scattershot — 7-pellet 30° burst, Sunder on hit (+25% damage taken) | Fan of Shots — 5-bolt spread |
 | **Ember Blade** | melee spacing/burst; every hit lunges forward | Spin Cleave — 360° AoE + stagger | Dash Slash — offensive dash, no i-frames |
 | **Arcane Focus** | mage zone control | Comet — big AoE + lingering burn zone | Blink — teleport |
 
-Intended synergy: Sunder a column with the Repeater heavy, then detonate
+Intended synergy: Sunder a cluster with the Repeater heavy, then detonate
 it with the Comet (×1.25).
 
 ## The run
