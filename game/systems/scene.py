@@ -127,12 +127,21 @@ def curb_ring(s, play, rng, door_y=None):
         pygame.draw.line(s, theme.GUTTER, (l + 1, jy), (l + cw - 1, jy), 1)
         if door_y is None or not (door_y[0] - 9 <= jy <= door_y[1] + 9):
             pygame.draw.line(s, theme.GUTTER, (r - cw + 1, jy), (r - 1, jy), 1)
-    # inner highlight + static shadow onto the asphalt
+    # inner highlight + static shadow onto the asphalt (the right shadow
+    # skips the door approach, matching the curb strips)
     pygame.draw.rect(s, theme.CURB_EDGE, (l + cw - 1, t + cw - 1,
                                           r - l - 2 * cw + 2, 1))
     pygame.draw.rect(s, (10, 12, 16), (l + cw, t + cw, r - l - 2 * cw, 2))
     pygame.draw.rect(s, (10, 12, 16), (l + cw, t + cw, 2, b - t - 2 * cw))
-    pygame.draw.rect(s, (10, 12, 16), (r - cw - 2, t + cw, 2, b - t - 2 * cw))
+    if door_y is not None:
+        dy0, dy1 = int(door_y[0]), int(door_y[1])
+        pygame.draw.rect(s, (10, 12, 16), (r - cw - 2, t + cw, 2,
+                                           dy0 - 9 - (t + cw)))
+        pygame.draw.rect(s, (10, 12, 16), (r - cw - 2, dy1 + 9, 2,
+                                           b - cw - (dy1 + 9)))
+    else:
+        pygame.draw.rect(s, (10, 12, 16), (r - cw - 2, t + cw, 2,
+                                           b - t - 2 * cw))
 
 
 def gutter_grates(s, play, rng):
@@ -686,6 +695,7 @@ class Scene:
         self.spec = spec
         self.rng = random.Random(spec.seed ^ 0x9E3779B1)
         self._static = None
+        self._glows = {}         # pre-rendered radial glow surfaces
         self.pillar_lights = []   # ((x, y), phase)
         self.beacons = []         # ((x, y), phase)
         self.box_blinkers = []    # ((x, y), phase)
@@ -860,6 +870,26 @@ class Scene:
                 pygame.draw.circle(surf, (255, 70, 60), (bx + ox, by + oy), 1)
         self._draw_gate(surf, ox, oy, t, door)
 
+    def _glow_surface(self, color):
+        """Pre-rendered soft radial glow (SRCALPHA). A flat ellipse would
+        read as a blob on the textured asphalt; the gradient has soft
+        edges, and the per-frame pulse is a global set_alpha. The peak is
+        bright enough to read as light spilling on dark asphalt, not a
+        discolored patch."""
+        surf = self._glows.get(color)
+        if surf is None:
+            size = 180
+            half = size // 2
+            surf = pygame.Surface((size, size), pygame.SRCALPHA)
+            for r in range(half, 0, -3):
+                k = 1.0 - r / half
+                a = int(52 * (k ** 1.6))
+                if a <= 0:
+                    continue
+                pygame.draw.circle(surf, (*color, a), (half, half), r)
+            self._glows[color] = surf
+        return surf
+
     def _draw_gate(self, surf, ox, oy, t, door):
         spec = self.spec
         x = int(spec.play[2])
@@ -868,19 +898,25 @@ class Scene:
         rx, ry = x + 4 + ox, y0 + oy
         rw = spec.width - x - 8
 
-        def spill(color, pulse):
-            """Soft nested light spill across the crosswalk (not a blob)."""
-            for inset, base_k in ((26, 0.030), (16, 0.045), (6, 0.065)):
-                col = theme.mix(theme.ASPHALT_DEEP, color,
-                                base_k * (0.6 + 0.4 * pulse))
-                pygame.draw.ellipse(surf, col,
-                                    (rx - 96 - inset, ry - 10 - inset // 2,
-                                     104 + 2 * inset, gap + 20 + inset))
+        def spill(color, alpha):
+            """Soft light pool across the crosswalk, cropped at the wall
+            face so it never bleeds onto the band or HUD."""
+            g = self._glow_surface(color)
+            g.set_alpha(max(0, min(255, int(alpha))))
+            cx = x + 2 + ox
+            cy = (y0 + y1) // 2 + oy
+            left = cx - g.get_width() // 2
+            top = cy - g.get_height() // 2
+            area_w = min(g.get_width(), int(spec.play[2]) + ox - left)
+            if area_w > 0:
+                surf.blit(g, (left, top),
+                          pygame.Rect(0, 0, area_w, g.get_height()))
+            g.set_alpha(255)
 
         if not door.open:
             # pulsing crimson laser-grid barrier (#FF3636)
             k = 0.62 + 0.38 * math.sin(t * 3.6)
-            spill(theme.LASER_RED, k)
+            spill(theme.LASER_RED, 100 + 140 * k)
             pygame.draw.rect(surf, (34, 10, 12), (rx, ry, rw, gap))
             grid = theme.mix((60, 14, 16), theme.LASER_RED, k)
             for gy in range(ry + 3, ry + gap - 1, 8):
@@ -896,8 +932,8 @@ class Scene:
             band = (gap - h) // 2
             bright = (255, 214, 150)
             if band > 0:  # warm light in the revealed part
-                spill(bright, 1.0)
-                warm = (128, 96, 52)
+                spill(bright, 190)
+                warm = (150, 112, 60)
                 pygame.draw.rect(surf, warm, (rx, ry, rw, band))
                 pygame.draw.rect(surf, warm, (rx, ry + gap - band, rw, band))
                 pygame.draw.line(surf, bright, (rx, ry + band - 1),

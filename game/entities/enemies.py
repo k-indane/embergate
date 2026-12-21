@@ -1025,16 +1025,21 @@ def _render_body(self, game, screen, ox, oy):
         back = (x - int(self.evade_dir[0] * 12),
                 y - int(self.evade_dir[1] * 12))
         pygame.draw.circle(screen, theme.scale(accent, 0.4), back, r, 1)
-    color = accent
-    if self.state == WINDUP and self.attack != "orb":
-        color = theme.lighten(color, 0.18)
+    # Dark armor chassis per kind; the optics/plating carry the accent
+    # color so enemies pop without becoming flat color blobs.
     if flash:
-        color = (248, 250, 255)
+        hull = (248, 250, 255)
+    else:
+        hull = theme.CHASSIS_DARK if self.KIND == "stalker" else (
+            theme.CHASSIS_VIOLET_DARK if self.KIND == "hexcaller"
+            else theme.CHASSIS_AMBER_DARK)
+        if self.state == WINDUP and self.attack != "orb":
+            hull = theme.lighten(hull, 0.25)
 
     if self.KIND == "stalker":
         # --- spider drone: dark metallic hull, 4 articulated X-legs ---
         t = game.stats["time"] * 25.0 + self.eid
-        leg = (200, 205, 212) if flash else theme.CHASSIS_STEEL
+        leg = (210, 216, 224) if flash else (76, 84, 94)
         for i in range(4):
             a = i * math.pi / 2.0 + math.pi / 4.0 + 0.22 * math.sin(t + i)
             dx, dy = math.cos(a), math.sin(a)
@@ -1048,7 +1053,7 @@ def _render_body(self, game, screen, ox, oy):
                 pygame.draw.circle(screen, theme.TOXIC_GREEN,
                                    (int(foot[0]), int(foot[1])), 1)
         pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
-        pygame.draw.circle(screen, color, (x, y), r)
+        pygame.draw.circle(screen, hull, (x, y), r)
         if not flash:
             pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 1)
             pygame.draw.circle(screen, theme.dim(theme.TOXIC_GREEN, 0.5),
@@ -1060,19 +1065,19 @@ def _render_body(self, game, screen, ox, oy):
         # --- violet two-eyed bot: rounded dark chassis, glowing plating ---
         bob = int(2.0 * math.sin(game.stats["time"] * 3.0 + self.eid))
         pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
-        pygame.draw.circle(screen, color, (x, y), r)
+        pygame.draw.circle(screen, hull, (x, y), r)
         if not flash:
             plate = [(x - r + 2, y - 1 + bob), (x - r + 5, y - r + 4 + bob),
                      (x + r - 5, y - r + 4 + bob), (x + r - 2, y - 1 + bob)]
-            pygame.draw.polygon(screen, theme.dim(theme.VIOLET, 0.75), plate)
+            pygame.draw.polygon(screen, theme.dim(theme.VIOLET, 0.55), plate)
             pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.6),
                                (x, y), r, 1)
             fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
             px_, py_ = -fy_, fx_
             for sgn in (1, -1):
-                ex = x + fx_ * r * 0.45 + px_ * sgn * r * 0.34
-                ey = y + fy_ * r * 0.45 + py_ * sgn * r * 0.34 + bob
-                pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.45),
+                ex = x + fx_ * r * 0.42 + px_ * sgn * r * 0.40
+                ey = y + fy_ * r * 0.42 + py_ * sgn * r * 0.40 + bob
+                pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.55),
                                    (int(ex), int(ey)), 3)
                 pygame.draw.circle(screen, theme.VIOLET, (int(ex), int(ey)), 2)
                 pygame.draw.circle(screen, (242, 232, 255),
@@ -1080,13 +1085,13 @@ def _render_body(self, game, screen, ox, oy):
     else:
         # --- heavy bot: bulkier chassis, amber hazard trim, two eyes ---
         pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 2)
-        pygame.draw.circle(screen, color, (x, y), r)
+        pygame.draw.circle(screen, hull, (x, y), r)
         if not flash:
             pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 2)
-            for sgn in (1, -1):  # shoulder slam plates
-                plx = x + sgn * (r - 4)
-                ply = y - r + 5
-                pygame.draw.circle(screen, (36, 32, 26), (plx, ply), 4)
+            for sgn in (1, -1):  # shoulder slam plates (inside the hull)
+                plx = x + sgn * (r - 6)
+                ply = y - r + 7
+                pygame.draw.circle(screen, (62, 54, 40), (plx, ply), 4)
                 pygame.draw.circle(screen, theme.dim(theme.ORANGE, 0.8),
                                    (plx, ply), 4, 1)
             pygame.draw.line(screen, theme.dim(theme.ORANGE, 0.85),
