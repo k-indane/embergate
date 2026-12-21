@@ -15,7 +15,7 @@ Interpretation notes (builder choices, mirrored in config.py):
   with victory False.
 """
 
-from .. import config
+from .. import audio, config
 from ..entities.enemies import queue_spawn
 from ..entities.pickups import Coin, Heart, Rune
 from ..mathx import vadd, vsub, vunit, vscale
@@ -97,6 +97,7 @@ class WaveDirector:
                     self._wave3_clear()
                 else:
                     self._drop_heart()
+                    audio.play("wave_clear")
                     self.phase = PHASE_BREATHER
                     self.breather_t = config.BREATHER_TIME
                     self.banner_text = f"WAVE {self.wave + 1} / 3"
@@ -168,6 +169,7 @@ class WaveDirector:
 
     def _wave3_clear(self):
         g = self.game
+        audio.play("wave_clear")
         # Coin burst: every remaining drop collects (§7.3).
         for pk in list(g.pickups):
             if isinstance(pk, Coin):
@@ -193,6 +195,7 @@ class WaveDirector:
                 door.open = True
                 self.door_opened = True
                 g.add_shake(*config.DOOR_SHAKE)
+                audio.play("door")
         if door.open:
             if door.anim < 1.0:
                 door.anim = min(1.0, door.anim + dt / config.DOOR_SLIDE_TIME)

@@ -29,7 +29,7 @@ import math
 
 import pygame
 
-from .. import config
+from .. import audio, config
 from ..mathx import (angle_to, clamp, clamp_len, point_seg_dist,
                      sector_overlap, vadd, vdist, vdot, vlength, vsub,
                      vscale, vunit)
@@ -384,6 +384,12 @@ class Enemy:
     def _enter_windup(self, game, attack):
         self.attack = attack
         self.last_attack = attack
+        if attack == "orb":
+            audio.play("orb_windup")
+        elif attack == "slam":
+            audio.play("slam_windup")
+        elif attack == "charge":
+            audio.play("charge_scrape")
         self.windup_total = self._windup_duration(attack)
         self.hit_done = False
         self.cds[attack] = self._attack_cooldown(attack)
@@ -680,6 +686,7 @@ class IronAcolyte(Enemy):
                              (f"stagger:{config.ACOL_CHARGE_SELF_STAGGER}",))
         game.add_shake(*config.ACOL_WALL_SHAKE)
         game.fx.burst(self.pos, (210, 170, 120), 8, life=0.3)
+        audio.play("charge_thud")
         self._enter_recover(game, config.ACOL_CHARGE_WALL_RECOVER)
 
     # --- evade: side-step player heavies ---

@@ -63,3 +63,16 @@ def test_render_path_draws_enemies():
         game.render()
     pygame.display.flip()
     pygame.quit()
+
+
+def test_audio_cues_synth_headless():
+    """Every §8.5 cue synthesizes and plays on the dummy audio driver."""
+    from game import audio
+
+    audio.reset()  # Sounds from the previous test's pygame.quit() are stale
+    pygame.init()
+    for name in audio.CUE_NAMES:
+        audio.play(name)
+    assert audio.toggle_drone() is True
+    assert audio.toggle_drone() is False
+    pygame.quit()

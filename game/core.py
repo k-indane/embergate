@@ -13,7 +13,7 @@ from enum import Enum
 
 import pygame
 
-from . import config
+from . import audio, config
 from .entities.enemies import (render as render_enemies, update_enemies,
                                update_portals)
 from .entities.pickups import drop_coins
@@ -68,6 +68,7 @@ class Game:
             os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
         pygame.init()
         ui.reset_cache()  # fonts/overlays from a previous quit are stale
+        audio.reset()     # mixer Sounds from a previous quit are stale
         self.headless = headless
         self.screen = pygame.display.set_mode(
             (config.WINDOW_WIDTH, config.WINDOW_HEIGHT)
@@ -119,6 +120,7 @@ class Game:
 
     def on_enemy_killed(self, enemy) -> None:
         """Coin drops (§7.3). Clear rewards land in the wave director."""
+        audio.play("enemy_kill")
         count, value = config.LOOT_COINS.get(
             getattr(enemy, "KIND", ""), (0, 0))
         if count:
@@ -318,6 +320,8 @@ class Game:
                 elif event.key == pygame.K_r and self.state is State.END:
                     self.running = False
                     self.restart_requested = True
+                elif event.key == pygame.K_m:
+                    audio.toggle_drone()
                 elif event.key in (pygame.K_LSHIFT, pygame.K_RSHIFT):
                     self.input.dodge = True
                 elif event.key == pygame.K_SPACE:

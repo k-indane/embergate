@@ -8,7 +8,7 @@ defensive timers.
 
 import math
 
-from .. import config
+from .. import audio, config
 from ..mathx import Vec2, angle_to, clamp_len, vadd, vlength, vscale, vunit
 from .weapons import AttackExecutor
 
@@ -120,6 +120,7 @@ class Player:
         self.dodge_t = 0.0
         self.buffered_attack = None
         self.atk.on_dodge_start()
+        audio.play("dodge")
         if self.game is not None:
             self.game.stats["dodges"] += 1
         return True

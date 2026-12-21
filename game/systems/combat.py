@@ -12,7 +12,7 @@ Damage pipeline (§4, synthesized): final = base × rune_mult × riposte_mult
 × sunder_mult. Burn and zone ticks apply sunder but never riposte.
 """
 
-from .. import config
+from .. import audio, config
 from ..mathx import circles_overlap, vadd, vlength, vsub, vscale, vunit
 
 
@@ -60,6 +60,7 @@ def hit_enemy(game, target, damage, kb_dir, knockback=0.0, effects=(),
         game.add_shake(5.0, 0.14)
     else:
         game.add_shake(2.5, 0.08)
+    audio.play("heavy_land" if heavy else "hit")
     if target.hp <= 0.0:
         target.hp = 0.0
         target.alive = False
@@ -116,6 +117,7 @@ def damage_player(game, amount, kb_dir=None, owner=None, knockback=None) -> floa
         game.add_hitstop(config.HITSTOP_PLAYER_HURT)
         game.add_shake(8.0, 0.25)
         game.fx.float_text(p.pos, str(int(round(dealt))), config.NUM_RED)
+        audio.play("hurt")
         return dealt
     if p.dodging and owner is not None:
         game.start_slowmo()
@@ -124,6 +126,7 @@ def damage_player(game, amount, kb_dir=None, owner=None, knockback=None) -> floa
         game.stats["perfect_dodges"] += 1
         game.fx.float_text(p.pos, "MISS", config.NUM_GOLD)
         game.fx.burst(p.pos, config.DODGE_COLOR, 8, life=0.25)
+        audio.play("perfect_dodge")
         extend = getattr(owner, "extend_recovery", None)
         if callable(extend):
             extend(config.WHIFF_PUNISH_RECOVER)
@@ -142,6 +145,7 @@ def update_status_timers(game, target, dt) -> None:
         burn["next"] -= dt
         if burn["next"] <= 0.0 and burn["time"] > 0.0:
             tick_damage(game, target, config.BURN_TICK_DAMAGE)
+            audio.play("burn_tick")
             burn["next"] += config.BURN_TICK
         burn["time"] -= dt
         if burn["time"] <= 0.0:

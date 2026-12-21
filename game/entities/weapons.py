@@ -18,7 +18,7 @@ Field meanings per shape, where the design doc is loose:
 
 import math
 
-from .. import config
+from .. import audio, config
 from ..mathx import (
     point_seg_dist, rect_overlap, sector_overlap, vadd, vdist, vlength, vsub,
     vscale, vunit,
@@ -80,6 +80,8 @@ class AttackExecutor:
             if self._committed() or self.heavy_cd[self.p.weapon_index] > 0.0:
                 return
             self.heavy_cd[self.p.weapon_index] = w.heavy_cooldown
+            if w.heavy.shape == "comet":
+                audio.play("comet_wind")
             self._start("heavy", -1, w.heavy)
         elif kind == "ability":
             if self._committed() or self.ability_cd[self.p.weapon_index] > 0.0:
@@ -273,6 +275,8 @@ class AttackExecutor:
     # --- Active-start effects ---
 
     def _on_active_start(self, w, c, hit) -> None:
+        if w.name == "Ember Blade":
+            audio.play("blade_swing")
         shape = hit.shape
         if shape in ("projectile", "beam"):
             self._spawn_projectiles(c, hit, w)
@@ -331,6 +335,8 @@ class AttackExecutor:
                 weapon=w.name,
             ))
         g.fx.muzzle_flash(p.pos, p.aim)
+        if w.name == "Repeater":
+            audio.play("repeat_fire")
         for tag in parse_effects(hit.effect):
             if tag.startswith("recoil:"):
                 facing = (math.cos(p.aim), math.sin(p.aim))
@@ -392,6 +398,7 @@ class AttackExecutor:
         combat.circle_damage(g, point, hit.radius, hit.damage, hit.knockback,
                              parse_effects(hit.effect), heavy=True)
         g.add_shake(7.0, 0.22)
+        audio.play("comet_impact")
         g.fx.burst(point, (255, 154, 60), 24, life=0.5)
         g.fx.ring(point, hit.radius, (255, 154, 60), life=0.3)
         g.zones.append({

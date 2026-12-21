@@ -10,7 +10,7 @@ import math
 
 import pygame
 
-from .. import config
+from .. import audio, config
 from ..mathx import vadd, vdist, vsub, vscale, vunit
 
 COIN_COLOR = (255, 215, 0)  # #FFD700 (§8.3 coin sparkle)
@@ -72,6 +72,7 @@ def pick_rune(game, rune):
             pk.fading = True
             pk.state_t = 0.0
     game.fx.ring(rune.pos, 34.0, RUNE_COLORS[rune.key], life=0.3)
+    audio.play("rune")
     game.waves.on_rune_picked()
 
 
@@ -89,11 +90,13 @@ def update_pickups(game, dt):
                 pk.alive = False
                 game.stats["coins"] += pk.value
                 game.fx.burst(pk.pos, COIN_COLOR, 4, life=0.3)
+                audio.play("coin")
         elif isinstance(pk, Heart):
             if vdist(pk.pos, p.pos) <= config.COIN_PICKUP_RADIUS:
                 pk.alive = False
                 p.hp = min(float(config.PLAYER_HP), p.hp + config.HEART_HP)
                 game.fx.burst(pk.pos, HEART_COLOR, 8, life=0.3)
+                audio.play("heart")
         elif isinstance(pk, Rune):
             pk.state_t += dt
             if pk.picked:
