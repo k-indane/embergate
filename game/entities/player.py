@@ -128,7 +128,8 @@ class Player:
         self.atk.press(kind)
         return "free"
 
-    def hurt(self, amount: float, kb_dir: Vec2 | None = None) -> float:
+    def hurt(self, amount: float, kb_dir: Vec2 | None = None,
+             kb_impulse: float | None = None) -> float:
         """Apply damage. Returns the damage actually dealt.
 
         Zero during dodge i-frames or mercy i-frames (§3.1, §3.2). Mercy
@@ -140,8 +141,9 @@ class Player:
         dealt = min(float(amount), self.hp)
         self.hp -= dealt
         self.mercy_t = config.PLAYER_MERCY_IFRAMES
+        impulse = config.PLAYER_KB_IMPULSE if kb_impulse is None else kb_impulse
         if kb_dir is not None and vlength(kb_dir) > 0.0:
-            self.kb = vadd(self.kb, vscale(vunit(kb_dir), config.PLAYER_KB_IMPULSE))
+            self.kb = vadd(self.kb, vscale(vunit(kb_dir), impulse))
         if self.hp <= 0.0:
             self.hp = 0.0
             self.alive = False

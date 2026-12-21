@@ -92,5 +92,6 @@ def update_projectiles(game, dt) -> None:
                     <= p.radius + pr.radius):
                 pr.alive = False
                 combat.damage_player(game, pr.damage, kb_dir=pr.vel,
-                                     owner=pr.owner_ref)
+                                     owner=pr.owner_ref,
+                                     knockback=pr.knockback)
     game.projectiles = [pr for pr in game.projectiles if pr.alive]

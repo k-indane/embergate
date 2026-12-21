@@ -29,3 +29,37 @@ def test_render_path_draws():
         game.render()
     pygame.display.flip()
     pygame.quit()
+
+
+def test_render_path_draws_enemies():
+    """Every enemy render path draws headless: bodies in every state,
+    windup telegraphs, the slam arc, spawn portals, and status pips."""
+    from game.entities import enemies as en
+
+    game = Game(headless=True)
+    states = [
+        ("hexcaller", en.WINDUP, "orb"),
+        ("acolyte", en.WINDUP, "slam"),
+        ("acolyte", en.ATTACK, "slam"),
+        ("stalker", en.WINDUP, "lunge"),
+        ("stalker", en.SPAWN, None),
+        ("stalker", en.EVADE, None),
+        ("stalker", en.FLINCH, None),
+    ]
+    pos = [(640, 360), (500, 300), (560, 420), (760, 420),
+           (400, 300), (820, 260), (380, 460)]
+    for (kind, state, attack), p in zip(states, pos):
+        e = en.spawn_enemy(game, kind, (float(p[0]), float(p[1])))
+        e.state = state
+        e.state_t = 0.2
+        e.attack = attack
+        if attack is not None and state == en.WINDUP:
+            e.windup_total = 0.5
+    game.enemies[0].statuses["burn"] = {"time": 1.0, "next": 1.0}
+    game.enemies[3].statuses["sunder"] = 2.0
+    en.queue_spawn(game, "stalker", (900.0, 500.0), delay=0.1)
+    game.portals[0].t = 0.5  # mid-telegraph
+    for _ in range(3):
+        game.render()
+    pygame.display.flip()
+    pygame.quit()

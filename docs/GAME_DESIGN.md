@@ -333,6 +333,21 @@ a 0.70 punish window (0.45 recover + 0.25 whiff-punish) and feeds riposte.
 7. Attack tokens cap concurrent WINDUP entries at 2, and the EVADE rate limit is 2 per 4 s per enemy,
    so stacked waves stay readable and punishes stay available.
 
+### 6.6 Interpretation notes (resolved during build)
+
+Ambiguities in this section, resolved in game/entities/enemies.py:
+
+- Stagger never cancels WINDUP, ATTACK, or RECOVER (committed sequences, §6.5.1). It blocks decide()
+  transitions instead, and a RECOVER that ends while staggered enters FLINCH.
+- Whiff-punish (§6.5.5) routes through combat.damage_player into Enemy.extend_recovery. Mid-swing it
+  banks into the recover the attack is about to enter. In RECOVER it extends the running recover.
+  Idle, such as an orb in flight, it lengthens the cooldown of the attack just used.
+- Acolyte movement overlap: dist in (110, 150] with slam cooling matches both the APPROACH and STRAFE
+  rows. Band specificity wins: STRAFE is the footsies state, and APPROACH closes from above 150 or when
+  slam is ready.
+- The Hexcaller orb has no ATTACK phase of its own: the projectile is the active phase, so the sequence
+  is windup, fire, RECOVER.
+
 ---
 
 ## 7. Room, waves, loot, door, end screen

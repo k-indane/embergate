@@ -14,6 +14,8 @@ from enum import Enum
 import pygame
 
 from . import config
+from .entities.enemies import (render as render_enemies, update_enemies,
+                               update_portals)
 from .entities.player import Player
 from .entities.projectiles import update_projectiles
 from .mathx import Vec2
@@ -78,6 +80,8 @@ class Game:
         self.slowmo_t = 0.0  # real seconds of slow-mo remaining (§3.3)
         self.running = False
         self.zones: list = []
+        self.portals: list = []
+        self.next_eid: int = 1
         self.enemies: list = []
         self.projectiles: list = []
         self.pickups: list = []
@@ -130,11 +134,12 @@ class Game:
             self.player.atk.update(dt)
             self.player.update(dt, self.input.move, self.input.mouse, self.arena)
             self.player.atk.resolve_active()
+            update_portals(self, dt)
+            update_enemies(self, dt)
             update_projectiles(self, dt)
             combat.update_zones(self, dt)
             for e in self.enemies:
                 combat.update_status_timers(self, e, dt)
-            # Enemy FSM updates land with the enemies unit.
             self.fx.update(dt)
             self.camera.update(dt)
             self.stats["time"] += config.STEP
@@ -211,6 +216,8 @@ class Game:
             else:
                 pygame.draw.circle(s, (255, 122, 42),
                                    (zx, zy), int(z["radius"]), 2)
+        # Enemies: portals, windup telegraphs, bodies (§8.4)
+        render_enemies(self, s, (ox, oy))
         # Projectiles
         for pr in self.projectiles:
             pygame.draw.circle(

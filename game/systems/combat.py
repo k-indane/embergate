@@ -102,7 +102,7 @@ def circle_damage(game, center, radius, damage, knockback=0.0, effects=(),
     return hits
 
 
-def damage_player(game, amount, kb_dir=None, owner=None) -> float:
+def damage_player(game, amount, kb_dir=None, owner=None, knockback=None) -> float:
     """Enemy damage event against the player (§3.1 mercy, §3.3 perfect dodge).
 
     Returns damage dealt. When dodge i-frames eat the event, the perfect
@@ -110,7 +110,7 @@ def damage_player(game, amount, kb_dir=None, owner=None) -> float:
     and whiff-punish on the event owner.
     """
     p = game.player
-    dealt = p.hurt(amount, kb_dir)
+    dealt = p.hurt(amount, kb_dir, kb_impulse=knockback)
     if dealt > 0.0:
         game.stats["hits_taken"] += 1
         game.add_hitstop(config.HITSTOP_PLAYER_HURT)
