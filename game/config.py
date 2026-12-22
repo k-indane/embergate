@@ -140,6 +140,9 @@ LOOT_COINS = {
     "cinder": (3, 2), "bulwark": (6, 4), "siphon": (4, 3),
     "splitter": (2, 1), "shardling": (1, 1), "hookline": (3, 2),
     "deadbolt": (3, 2), "nexus": (5, 3),
+    # The final boss pays like one (2026-12-21 addendum); the room-clear
+    # coin burst sweeps it up with everything else on the floor.
+    "emberwright": (8, 5),
 }
 HEART_HP = 25.0
 COIN_MAGNET_RADIUS = 100.0
@@ -393,6 +396,107 @@ WARDEN_ENRAGE_SPEED = 1.25  # × on enrage
 WARDEN_COLOR = (255, 96, 48)        # hot-iron accent
 WARDEN_ENRAGE_COLOR = (255, 46, 46)  # enraged red
 WARDEN_AURA_COLOR = (255, 150, 60)
+
+# --- The Emberwright — the final boss (room 20; 2026-12-21 addendum) ---
+# The smith who forged every gate in the run. Unique chassis (furnace
+# torso, crucible core, forge-hammer, orbiting gate-frames), three
+# acts, seven moves, a spoken intro cutscene, and far more HP than the
+# Warden: the run's ultimate check, harder than any boss before it.
+# HP: × ACOL_HP × status_mult × EMBERWRIGHT_HP_MULT × boss_power
+# (~1.5× the Warden at default settings — a deliberately long fight).
+EMBERWRIGHT_HP_MULT = 9.0
+EMBERWRIGHT_SIZE_MULT = 1.9       # × ACOL_RADIUS (~34 px hull)
+EMBERWRIGHT_DMG_MULT = 1.15       # base × boss_power
+EMBERWRIGHT_WALK = 95.0
+EMBERWRIGHT_STRAFE_SPEED = 110.0
+EMBERWRIGHT_STRAFE_RADIUS = 210.0
+# Acts: phase 2 at 66% (the reforging: summons + nova), phase 3 at
+# 33% (white-hot: meteors, faster cooldowns, hammer chains). The boss
+# bar shows the thresholds as PHASE_MARKS ticks.
+EMBERWRIGHT_PHASE2_AT = 0.66
+EMBERWRIGHT_PHASE3_AT = 0.33
+EMBERWRIGHT_PHASE3_CD_MULT = 0.65   # cooldowns in the last act
+# Move 1 — Anvil Slam: the hammer sweep (sector melee).
+EMBERWRIGHT_SLAM_RANGE = 105.0
+EMBERWRIGHT_SLAM_WINDUP = 0.62
+EMBERWRIGHT_SLAM_ACTIVE = 0.12
+EMBERWRIGHT_SLAM_ARC = 100.0
+EMBERWRIGHT_SLAM_RADIUS = 112.0
+EMBERWRIGHT_SLAM_DAMAGE = 17.0
+EMBERWRIGHT_SLAM_KB = 280.0
+EMBERWRIGHT_SLAM_CD = 2.6
+EMBERWRIGHT_SLAM_RECOVER = 0.55
+# Move 2 — Gate-Shard Volley: a parryable fan of forge shards (the
+# run's ricochet mechanic answers it: a dodge bats them back).
+EMBERWRIGHT_SHARD_COUNT = (5, 7, 9)   # per phase
+EMBERWRIGHT_SHARD_WINDUP = 0.50
+EMBERWRIGHT_SHARD_SPEED = 380.0
+EMBERWRIGHT_SHARD_RADIUS = 6.0
+EMBERWRIGHT_SHARD_DAMAGE = 9.0
+EMBERWRIGHT_SHARD_KB = 140.0
+EMBERWRIGHT_SHARD_LIFETIME = 1.7
+EMBERWRIGHT_SHARD_CD = 3.4
+EMBERWRIGHT_SHARD_SPREAD = 64.0       # total fan arc, degrees
+# Move 3 — Temper Strike: a committed dash that trails fire; the wall
+# stop staggers him (the punish window, same contract as the charge).
+EMBERWRIGHT_STRIKE_RANGE_LO = 240.0
+EMBERWRIGHT_STRIKE_RANGE_HI = 520.0
+EMBERWRIGHT_STRIKE_WINDUP = 0.45
+EMBERWRIGHT_STRIKE_SPEED = 520.0
+EMBERWRIGHT_STRIKE_TIME = 0.50
+EMBERWRIGHT_STRIKE_DAMAGE = 14.0
+EMBERWRIGHT_STRIKE_KB = 260.0
+EMBERWRIGHT_STRIKE_CD = 5.0
+EMBERWRIGHT_STRIKE_TRAIL_EVERY = 0.14  # s between trail scorch drops
+EMBERWRIGHT_TRAIL_RADIUS = 34.0
+EMBERWRIGHT_TRAIL_LIFE = 2.2
+EMBERWRIGHT_TRAIL_TICK = 0.5
+EMBERWRIGHT_TRAIL_DAMAGE = 3.0
+# Move 4 — Forge Nova (phase 2+): the crucible vents; an expanding
+# ring bands the room. Dodge i-frames pass through it (perfect-dodge
+# showcase); the windup is the tell.
+EMBERWRIGHT_NOVA_WINDUP = 0.80
+EMBERWRIGHT_NOVA_TIME = 0.95
+EMBERWRIGHT_NOVA_MAX = 330.0
+EMBERWRIGHT_NOVA_BAND = 26.0
+EMBERWRIGHT_NOVA_DAMAGE = 15.0
+EMBERWRIGHT_NOVA_KB = 300.0
+EMBERWRIGHT_NOVA_CD = 6.5
+# Move 5 — Shard Call (phase 2+): the orbiting gate-frames give birth
+# to shard sentinels. Capped so the duel stays a duel.
+EMBERWRIGHT_SUMMON_CD = 9.0
+EMBERWRIGHT_SUMMON_COUNT = 2
+EMBERWRIGHT_SUMMON_ALIVE_CAP = 3
+# Move 6 — Meteor Forge (phase 3): the sky of the hall rains forged
+# metal; telegraphed impacts leave ember pools.
+EMBERWRIGHT_METEOR_WINDUP = 0.70
+EMBERWRIGHT_METEOR_COUNT = 6
+EMBERWRIGHT_METEOR_FUSE = (0.9, 2.4)   # stagger window, seconds
+EMBERWRIGHT_METEOR_RADIUS = 55.0
+EMBERWRIGHT_METEOR_DAMAGE = 12.0
+EMBERWRIGHT_METEOR_KB = 220.0
+EMBERWRIGHT_METEOR_SCORCH_RADIUS = 42.0
+EMBERWRIGHT_METEOR_SCORCH_LIFE = 2.6
+EMBERWRIGHT_METEOR_SCORCH_TICK = 0.5
+EMBERWRIGHT_METEOR_SCORCH_DAMAGE = 3.0
+EMBERWRIGHT_METEOR_CD = 7.5
+# The Making (<15% HP, once): the last-act hammer chain — after a
+# slam there is a chance to wind up immediately again.
+EMBERWRIGHT_MAKING_AT = 0.15
+EMBERWRIGHT_MAKING_CHAIN_CHANCE = 0.6
+# Palette: forge gold over dark iron; white-hot in the last act.
+EMBERWRIGHT_COLOR = (255, 176, 58)        # forge-gold accent
+EMBERWRIGHT_CORE_COLOR = (255, 214, 120)  # crucible core
+EMBERWRIGHT_PHASE3_COLOR = (226, 238, 255)  # white-hot shift
+EMBERWRIGHT_AURA_COLOR = (255, 190, 90)
+EMBERWRIGHT_SHARD_COLOR = (255, 205, 110)
+# The intro cutscene: fixed schedule, no RNG. Beats are (speaker,
+# line, seconds); the hammer strike and the rise land inside them.
+CUTSCENE_DARK_TIME = 1.4          # doors seal, the hall goes dark
+CUTSCENE_RISE_TIME = 1.8          # the Emberwright rises from the anvil
+CUTSCENE_STRIKE_TIME = 1.0        # the hammer falls: flash + shake
+CUTSCENE_REVEAL_TIME = 1.6        # name card + boss bar
+CUTSCENE_SKIP_KEYS = "e"          # documented on-screen: "E — skip"
 
 # --- Taunt captions (operator ask: small text above an enemy's head) ---
 # Each kind owns a personality line pool (enemies.py TAUNTS). A first

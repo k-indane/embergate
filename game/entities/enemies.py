@@ -1176,6 +1176,723 @@ class Warden(IronAcolyte):
         self.taunt_t = 8.0
 
 
+class Emberwright(Enemy):
+    """THE EMBERWRIGHT — the final boss of room 20 (2026-12-21
+    operator addendum): the smith who forged every gate in the run.
+
+    A unique chassis — furnace torso over a crucible core, anvil
+    pauldrons, a forge-hammer, and the gate-frames of every door the
+    runner broke orbiting his back — with three acts and seven moves:
+
+    1. Anvil Slam      the hammer sweep (sector melee, wide arc).
+    2. Gate-Shard Volley  a parryable fan of forge shards — the run's
+       ricochet mechanic answers it: a dodge bats them back.
+    3. Temper Strike   a committed dash trailing fire; the wall stop
+       staggers him (the punish window, the charge's contract).
+    4. Forge Nova      (act 2) the crucible vents: an expanding ring
+       bands the room — dodge i-frames pass through it.
+    5. Shard Call      (act 2) the orbiting gate-frames give birth to
+       shard sentinels (capped: the duel stays a duel).
+    6. Meteor Forge    (act 3) telegraphed impacts rain and leave
+       ember pools.
+    7. The Making      (<15% HP) the last-act hammer chain.
+
+    Harder than any boss before: ~1.5x the Warden's HP at default
+    settings, three escalating acts, and a spoken intro (the room's
+    cutscene owns his entrance; the wave plan carries no orders).
+    """
+
+    KIND = "emberwright"
+    COLOR = config.EMBERWRIGHT_COLOR
+    CHASSIS_TONE = (40, 35, 32)     # dark iron — the forge glows within
+    EVADE_CHANCE_DEFAULT = 0.0      # the smith does not dodge; he tanks
+    RICOCHET_PROJECTILES = True     # the shard volley is parryable (§3.3)
+    VOICE = "voice_emberwright"
+    BAR_NAME = "THE EMBERWRIGHT"
+    bar_color = config.EMBERWRIGHT_COLOR
+    PHASE_MARKS = (config.EMBERWRIGHT_PHASE2_AT,
+                   config.EMBERWRIGHT_PHASE3_AT)
+    ATTACK_FLASH = ("sector", config.EMBERWRIGHT_SLAM_RADIUS,
+                    config.EMBERWRIGHT_SLAM_ARC)
+    ATTACK_SOUNDS = {"slam": "slam_windup", "volley": "shard_volley",
+                     "strike": "charge_scrape", "nova": "forge_nova",
+                     "summon": "gate_call", "meteor": "meteor_wind"}
+    # The smith's voice: scripture and workshop, measured, respectful
+    # of strength. He is not cruel — he is the keeper of the last gate.
+    TAUNTS = (
+        "every gate I forge ends here",
+        "you are the flaw in my work",
+        "I tempered these halls in fire and stubbornness",
+        "the anvil does not ask the metal",
+        "you have been loud, runner",
+        "I counted every door you broke. proudly.",
+        "fire does not hate the forge. it answers.",
+        "walk softer, little unmaking",
+    )
+    PHASE_NAMES = {2: "THE REFORGING", 3: "WHITE-HOT"}
+    PHASE_LINES = {
+        2: ("I will reforge what you unmade.",
+            "Let there be another gate."),
+        3: ("You have been very loud, runner. "
+            "Let me make you quiet.",),
+    }
+    DEATH_LINE = "carry it well. — the last gate opens."
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        s = getattr(game, "settings", None)
+        self.power = (float(getattr(s, "boss_power", 1.2))
+                      if s is not None else 1.0)
+        self.hp = float(config.ACOL_HP * status_mult(game)
+                        * config.EMBERWRIGHT_HP_MULT * self.power)
+        self.max_hp = self.hp
+        self._last_hp = self.hp
+        self.radius = config.ACOL_RADIUS * config.EMBERWRIGHT_SIZE_MULT
+        self.dmg_mult = config.EMBERWRIGHT_DMG_MULT * self.power
+        self.boss = True
+        self.phase = 1
+        self.making = False
+        self._chain = False
+        self.cds = {"slam": 0.0, "volley": 0.0, "strike": 0.0,
+                    "nova": 0.0, "summon": 0.0, "meteor": 0.0}
+        # move state
+        self.nova_r = 0.0
+        self.nova_hit = False
+        self.trail_t = 0.0
+        self._hammer_swing = 0.0   # cosmetic: hammer angle offset
+
+    # --- acts ----------------------------------------------------------------
+
+    def update(self, game, dt):
+        super().update(game, dt)
+        if not self.alive:
+            return
+        frac = self.hp / max(1e-6, self.max_hp)
+        if self.phase == 1 and frac <= config.EMBERWRIGHT_PHASE2_AT:
+            self._enter_phase(game, 2)
+        elif self.phase == 2 and frac <= config.EMBERWRIGHT_PHASE3_AT:
+            self._enter_phase(game, 3)
+        if (self.phase >= 3 and not self.making
+                and frac <= config.EMBERWRIGHT_MAKING_AT):
+            self._the_making(game)
+
+    def _enter_phase(self, game, phase):
+        """Act break: a stinger (burst, ring, shake, toll) and a spoken
+        line — the boss bar's PHASE_MARKS ticks are where these land."""
+        self.phase = phase
+        accent = (config.EMBERWRIGHT_PHASE3_COLOR if phase == 3
+                  else config.EMBERWRIGHT_COLOR)
+        self.color = accent
+        self.bar_color = accent
+        if phase == 3:
+            self.speed_mult *= 1.15
+        game.fx.burst(self.pos, accent, 26, life=0.55)
+        game.fx.ring(self.pos, self.radius + 26.0, accent, life=0.40)
+        game.add_shake(6.0, 0.40)
+        audio.play("phase_break")
+        line = self._taunt_rng.choice(self.PHASE_LINES[phase])
+        self.taunt_line = line
+        self.taunt_left = config.TAUNT_TIME + 1.4
+        self.taunt_t = 7.0
+        game.fx.float_text(self.pos, self.PHASE_NAMES[phase], accent)
+
+    def _the_making(self, game):
+        """The last act's desperation: slams can chain immediately."""
+        self.making = True
+        self._chain = True
+        game.fx.float_text(self.pos, "THE MAKING",
+                           config.EMBERWRIGHT_PHASE3_COLOR)
+        audio.play("phase_break")
+
+    def on_death(self, game):
+        """His gates collapse with him: every shard sentinel falls, and
+        the smith speaks the last line."""
+        for e in game.enemies:
+            if (e is not self and e.alive
+                    and getattr(e, "KIND", "") == "shardling"):
+                e.alive = False
+        game.fx.float_text(self.pos, self.DEATH_LINE,
+                           config.EMBERWRIGHT_CORE_COLOR)
+        audio.play("phase_break")
+
+    # --- movement bands -------------------------------------------------------
+
+    def _choose_movement(self, game, dist):
+        if dist > 400.0:
+            self._enter_state(APPROACH)
+        else:
+            self._enter_state(STRAFE)
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        if self.state == APPROACH:
+            self.vel = vscale(axis, config.EMBERWRIGHT_WALK)
+            return
+        # orbit the forge line at the strafe radius, correcting radially
+        self.flip_t -= dt
+        if self.flip_t <= 0.0:
+            self.orbit_dir *= -1.0
+            self.flip_t = 2.8
+        tangent = (-axis[1] * self.orbit_dir, axis[0] * self.orbit_dir)
+        err = d - config.EMBERWRIGHT_STRAFE_RADIUS
+        radial = clamp(err * 1.6, -config.EMBERWRIGHT_STRAFE_SPEED,
+                       config.EMBERWRIGHT_STRAFE_SPEED)
+        self.vel = vadd(vscale(tangent, config.EMBERWRIGHT_STRAFE_SPEED),
+                        vscale(axis, radial))
+
+    # --- attack selection (priority: close melee first, acts gate the rest) ---
+
+    def _try_attack(self, game, dist):
+        if self.stagger_t > 0.0:
+            return False
+        token = self._token_available(game)
+        if (dist < config.EMBERWRIGHT_SLAM_RANGE
+                and self.cds["slam"] <= 0.0 and token):
+            self._enter_windup(game, "slam")
+            return True
+        if (130.0 <= dist <= 430.0 and self.cds["volley"] <= 0.0
+                and token):
+            self._enter_windup(game, "volley")
+            return True
+        if (self.phase >= 2 and 160.0 <= dist <= 470.0
+                and self.cds["nova"] <= 0.0 and token):
+            self._enter_windup(game, "nova")
+            return True
+        if (self.phase >= 3 and self.cds["meteor"] <= 0.0 and token
+                and game.rng.random() < 0.55):
+            self._enter_windup(game, "meteor")
+            return True
+        if (config.EMBERWRIGHT_STRIKE_RANGE_LO <= dist
+                <= config.EMBERWRIGHT_STRIKE_RANGE_HI
+                and self.cds["strike"] <= 0.0 and token):
+            self._enter_windup(game, "strike")
+            return True
+        if self.phase >= 2 and self.cds["summon"] <= 0.0:
+            adds = sum(1 for e in game.enemies
+                       if e.alive and getattr(e, "KIND", "") == "shardling")
+            if adds < config.EMBERWRIGHT_SUMMON_ALIVE_CAP:
+                self._enter_windup(game, "summon")
+                return True
+        return False
+
+    def _windup_duration(self, attack):
+        return {
+            "slam": config.EMBERWRIGHT_SLAM_WINDUP,
+            "volley": config.EMBERWRIGHT_SHARD_WINDUP,
+            "strike": config.EMBERWRIGHT_STRIKE_WINDUP,
+            "nova": config.EMBERWRIGHT_NOVA_WINDUP,
+            "summon": 0.60,
+            "meteor": config.EMBERWRIGHT_METEOR_WINDUP,
+        }[attack]
+
+    def _attack_cooldown(self, attack):
+        base = {
+            "slam": config.EMBERWRIGHT_SLAM_CD,
+            "volley": config.EMBERWRIGHT_SHARD_CD,
+            "strike": config.EMBERWRIGHT_STRIKE_CD,
+            "nova": config.EMBERWRIGHT_NOVA_CD,
+            "summon": config.EMBERWRIGHT_SUMMON_CD,
+            "meteor": config.EMBERWRIGHT_METEOR_CD,
+        }[attack]
+        if self.phase >= 3:
+            base *= config.EMBERWRIGHT_PHASE3_CD_MULT
+        return base
+
+    def _finish_windup(self, game):
+        a = self.attack
+        if a == "slam":
+            game.add_shake(4.0, 0.12)
+            self._enter_attack(game, config.EMBERWRIGHT_SLAM_ACTIVE)
+        elif a == "volley":
+            self._fire_volley(game)
+            self._enter_attack(game, 0.12)
+        elif a == "strike":
+            self.trail_t = 0.0
+            self._enter_attack(game, config.EMBERWRIGHT_STRIKE_TIME)
+        elif a == "nova":
+            self.nova_r = 0.0
+            self.nova_hit = False
+            audio.play("forge_nova")
+            self._enter_attack(game, config.EMBERWRIGHT_NOVA_TIME)
+        elif a == "summon":
+            self._call_shards(game)
+            self._enter_attack(game, 0.20)
+        elif a == "meteor":
+            self._rain_meteors(game)
+            self._enter_attack(game, 0.25)
+
+    def _tick_attack(self, game, dt):
+        self.state_t += dt
+        a = self.attack
+        if a == "slam":
+            self.vel = (0.0, 0.0)
+            self._physics(game, dt)
+            self._slam_contact(game)
+            if self.state_t >= self.active_total:
+                self._after_slam(game)
+        elif a == "volley":
+            self.vel = (0.0, 0.0)
+            self._physics(game, dt)
+            if self.state_t >= self.active_total:
+                self._enter_recover(game, 0.40)
+        elif a == "strike":
+            self.vel = vscale(self.locked_dir,
+                              config.EMBERWRIGHT_STRIKE_SPEED)
+            prev = self.pos
+            self._physics(game, dt)
+            self._trail_drop(game, dt)
+            self._strike_contact(game, prev)
+            if self._dash_blocked(prev, config.EMBERWRIGHT_STRIKE_SPEED):
+                self._strike_wall_stop(game)
+            elif self.state_t >= self.active_total:
+                self._enter_recover(game, 0.45)
+        elif a == "nova":
+            self.vel = (0.0, 0.0)
+            self._physics(game, dt)
+            span = config.EMBERWRIGHT_NOVA_TIME
+            self.nova_r = (config.EMBERWRIGHT_NOVA_MAX
+                           * min(1.0, self.state_t / span))
+            self._nova_band(game)
+            if self.state_t >= span:
+                self._enter_recover(game, 0.55)
+        else:  # summon / meteor: the effect already fired
+            self.vel = (0.0, 0.0)
+            self._physics(game, dt)
+            if self.state_t >= self.active_total:
+                self._enter_recover(game, 0.50)
+
+    # --- move 1: the anvil slam ------------------------------------------------
+
+    def _slam_contact(self, game):
+        if self.hit_done:
+            return
+        p = game.player
+        if not p.alive:
+            return
+        if sector_overlap(self.pos, self.facing,
+                          config.EMBERWRIGHT_SLAM_RADIUS,
+                          config.EMBERWRIGHT_SLAM_ARC, 0.0, p.pos):
+            self.hit_done = True
+            away = vsub(p.pos, self.pos)
+            if vlength(away) < 0.001:
+                away = self.locked_dir
+            combat.damage_player(game, config.EMBERWRIGHT_SLAM_DAMAGE,
+                                 kb_dir=away, owner=self,
+                                 knockback=config.EMBERWRIGHT_SLAM_KB)
+            game.add_shake(5.0, 0.18)
+            game.fx.ring(self.pos, config.EMBERWRIGHT_SLAM_RADIUS * 0.8,
+                         config.EMBERWRIGHT_CORE_COLOR, life=0.25)
+            audio.play("charge_thud")
+
+    def _after_slam(self, game):
+        """The Making: in the last act the hammer can fall twice."""
+        if (self._chain
+                and game.rng.random() < config.EMBERWRIGHT_MAKING_CHAIN_CHANCE
+                and self._token_available(game)):
+            self._chain = False
+            self._enter_windup(game, "slam")
+            return
+        self._enter_recover(game, config.EMBERWRIGHT_SLAM_RECOVER)
+
+    # --- move 2: the gate-shard volley ------------------------------------------
+
+    def _fire_volley(self, game):
+        count = config.EMBERWRIGHT_SHARD_COUNT[self.phase - 1]
+        base = angle_to(self.pos, game.player.pos)
+        spread = math.radians(config.EMBERWRIGHT_SHARD_SPREAD)
+        audio.play("shard_volley")
+        for i in range(count):
+            k = 0.0 if count == 1 else (i / (count - 1.0) - 0.5)
+            a = base + spread * k
+            d = (math.cos(a), math.sin(a))
+            pos = vadd(self.pos,
+                       vscale(d, self.radius + config.EMBERWRIGHT_SHARD_RADIUS + 3.0))
+            game.projectiles.append(Projectile(
+                pos=pos,
+                vel=vscale(d, config.EMBERWRIGHT_SHARD_SPEED),
+                radius=config.EMBERWRIGHT_SHARD_RADIUS,
+                damage=config.EMBERWRIGHT_SHARD_DAMAGE,
+                knockback=config.EMBERWRIGHT_SHARD_KB,
+                owner="enemy",
+                lifetime=config.EMBERWRIGHT_SHARD_LIFETIME,
+                owner_ref=self,
+                color=config.EMBERWRIGHT_SHARD_COLOR,
+                ricochet=self.RICOCHET_PROJECTILES,
+            ))
+        game.fx.burst(self.pos, config.EMBERWRIGHT_SHARD_COLOR, 8,
+                      life=0.2)
+
+    # --- move 3: the temper strike ------------------------------------------------
+
+    def _trail_drop(self, game, dt):
+        self.trail_t -= dt
+        if self.trail_t > 0.0:
+            return
+        self.trail_t = config.EMBERWRIGHT_STRIKE_TRAIL_EVERY
+        game.zones.append({
+            "kind": "scorch",
+            "pos": self.pos,
+            "radius": config.EMBERWRIGHT_TRAIL_RADIUS,
+            "life": config.EMBERWRIGHT_TRAIL_LIFE,
+            "total_life": config.EMBERWRIGHT_TRAIL_LIFE,
+            "tick_every": config.EMBERWRIGHT_TRAIL_TICK,
+            "tick_dmg": config.EMBERWRIGHT_TRAIL_DAMAGE,
+            "next": config.EMBERWRIGHT_TRAIL_TICK,
+            "owner": self,
+        })
+
+    def _strike_contact(self, game, prev):
+        if self.hit_done:
+            return
+        p = game.player
+        if not p.alive:
+            return
+        if point_seg_dist(p.pos, prev, self.pos) <= p.radius + self.radius:
+            self.hit_done = True
+            combat.damage_player(game, config.EMBERWRIGHT_STRIKE_DAMAGE,
+                                 kb_dir=self.locked_dir, owner=self,
+                                 knockback=config.EMBERWRIGHT_STRIKE_KB)
+            game.add_shake(4.0, 0.15)
+
+    def _strike_wall_stop(self, game):
+        self.vel = (0.0, 0.0)
+        combat.apply_effects(self, ("stagger:0.30",))
+        game.add_shake(5.0, 0.15)
+        game.fx.burst(self.pos, config.EMBERWRIGHT_CORE_COLOR, 10,
+                      life=0.3)
+        audio.play("charge_thud")
+        self._enter_recover(game, 0.60)
+
+    # --- move 4: the forge nova -----------------------------------------------------
+
+    def _nova_band(self, game):
+        if self.nova_hit:
+            return
+        p = game.player
+        if not p.alive:
+            return
+        d = vdist(self.pos, p.pos)
+        band = config.EMBERWRIGHT_NOVA_BAND + p.radius
+        if abs(d - self.nova_r) <= band:
+            self.nova_hit = True
+            away = vsub(p.pos, self.pos)
+            if vlength(away) < 0.001:
+                away = (1.0, 0.0)
+            combat.damage_player(game, config.EMBERWRIGHT_NOVA_DAMAGE,
+                                 kb_dir=away, owner=self,
+                                 knockback=config.EMBERWRIGHT_NOVA_KB)
+            game.add_shake(5.0, 0.2)
+
+    # --- move 5: the shard call --------------------------------------------------------
+
+    def _call_shards(self, game):
+        audio.play("gate_call")
+        alive = sum(1 for e in game.enemies
+                    if e.alive and getattr(e, "KIND", "") == "shardling")
+        n = min(config.EMBERWRIGHT_SUMMON_COUNT,
+                max(0, config.EMBERWRIGHT_SUMMON_ALIVE_CAP - alive))
+        for i in range(n):
+            # the orbiting gate-frames give birth: spawn on their ring
+            a = self.facing + math.pi + (i - 0.5) * 1.6
+            spot = vadd(self.pos,
+                        vscale((math.cos(a), math.sin(a)),
+                                self.radius + 34.0))
+            spot = game.arena.resolve(spot, 14.0)
+            queue_spawn(game, "shardling", spot, delay=0.35 + i * 0.4)
+        game.fx.ring(self.pos, self.radius + 30.0,
+                     config.EMBERWRIGHT_SHARD_COLOR, life=0.35)
+
+    # --- move 6: the meteor forge ------------------------------------------------------
+
+    def _rain_meteors(self, game):
+        """Telegraphed impacts: biased toward the runner's ground with a
+        spread, staggered fuses, ember pools on impact (zone kind
+        'meteor' — combat.update_zones resolves them)."""
+        audio.play("meteor_wind")
+        p = game.player
+        l, t, r, b = game.arena.play
+        pad = config.EMBERWRIGHT_METEOR_RADIUS + 12.0
+        for i in range(config.EMBERWRIGHT_METEOR_COUNT):
+            # private stream: meteor spread never touches game.rng
+            rng = self._taunt_rng
+            cx = p.pos[0] + rng.uniform(-170.0, 170.0)
+            cy = p.pos[1] + rng.uniform(-130.0, 130.0)
+            cx = clamp(cx, l + pad, r - pad)
+            cy = clamp(cy, t + pad, b - pad)
+            fuse = rng.uniform(*config.EMBERWRIGHT_METEOR_FUSE) \
+                + i * 0.22
+            game.zones.append({
+                "kind": "meteor",
+                "pos": (cx, cy),
+                "radius": config.EMBERWRIGHT_METEOR_RADIUS,
+                "delay": fuse,
+                "total_delay": fuse,
+                "damage": config.EMBERWRIGHT_METEOR_DAMAGE,
+                "knockback": config.EMBERWRIGHT_METEOR_KB,
+                "owner": self,
+            })
+        game.add_shake(3.0, 0.2)
+
+    # --- telegraphs ---------------------------------------------------------------------
+
+    def _draw_windup_shape(self, screen, ox, oy, prog, color, width, x, y):
+        a = self.attack
+        if a == "slam":
+            pts = [(int(px) + ox, int(py) + oy) for px, py in
+                   _sector_pts(self.pos, self.facing,
+                               config.EMBERWRIGHT_SLAM_RADIUS,
+                               config.EMBERWRIGHT_SLAM_ARC)]
+            pygame.draw.polygon(screen, _tele_color(0.30), pts)
+            pygame.draw.polygon(screen, color, pts, width)
+        elif a == "volley":
+            # the fan: shard lanes toward the runner, widening with prog
+            base = angle_to(self.pos, self.game.player.pos)
+            spread = math.radians(config.EMBERWRIGHT_SHARD_SPREAD)
+            count = config.EMBERWRIGHT_SHARD_COUNT[self.phase - 1]
+            reach = 90.0 + 60.0 * prog
+            for i in range(count):
+                k = 0.0 if count == 1 else (i / (count - 1.0) - 0.5)
+                ang = base + spread * k
+                end = (x + int(math.cos(ang) * reach),
+                       y + int(math.sin(ang) * reach))
+                pygame.draw.line(screen, _tele_color(0.25), (x, y), end, 1)
+                pygame.draw.line(screen, _tele_color(0.5 + 0.4 * _pulse(prog)),
+                                 (x, y), end, width)
+        elif a == "strike":
+            length = (config.EMBERWRIGHT_STRIKE_SPEED
+                      * config.EMBERWRIGHT_STRIKE_TIME)
+            end = (x + int(self.locked_dir[0] * length),
+                   y + int(self.locked_dir[1] * length))
+            pygame.draw.line(screen, theme.dim(color, 0.4), (x, y), end,
+                             width + 2)
+            pygame.draw.line(screen, color, (x, y), end, width)
+        elif a == "nova":
+            # the crucible flares; the vent ring previews at the band
+            r = int(16.0 + 30.0 * prog)
+            pygame.draw.circle(screen, _tele_color(0.35), (x, y), r)
+            pygame.draw.circle(screen, color, (x, y), r, width)
+            rr = int(config.EMBERWRIGHT_NOVA_MAX * 0.35 * prog)
+            pygame.draw.circle(screen, _tele_color(0.30), (x, y), rr, 1)
+        elif a == "summon":
+            # the gate-frames on his back blaze open
+            for i in range(3):
+                ang = self.facing + math.pi + (i - 1) * 1.6
+                gx = x + int(math.cos(ang) * (self.radius + 16))
+                gy = y + int(math.sin(ang) * (self.radius + 16))
+                pygame.draw.circle(screen, _tele_color(0.4 + 0.4 * prog),
+                                   (gx, gy), 6 + int(4 * prog), 1)
+        elif a == "meteor":
+            # the hall's sky opens: a flare over the runner + rim glow
+            p = self.game.player
+            pygame.draw.circle(screen, _tele_color(0.20),
+                               (int(p.pos[0]) + ox, int(p.pos[1]) + oy),
+                               int(40.0 + 30.0 * prog), 2)
+
+    # --- overlays -------------------------------------------------------------------------
+
+    def _render_overlay(self, game, screen, ox, oy):
+        if self.state != ATTACK:
+            return
+        x, y = int(self.pos[0]) + ox, int(self.pos[1]) + oy
+        if self.attack == "nova":
+            # the vent ring: white-gold band sweeping the hall
+            r = int(self.nova_r)
+            if r > 2:
+                band = config.EMBERWRIGHT_NOVA_BAND
+                col = config.EMBERWRIGHT_PHASE3_COLOR \
+                    if self.phase >= 3 else config.EMBERWRIGHT_CORE_COLOR
+                pygame.draw.circle(screen, theme.dim(col, 0.5),
+                                   (x, y), max(1, r - band // 2), 2)
+                pygame.draw.circle(screen, col, (x, y), r, 3)
+                pygame.draw.circle(screen, theme.lighten(col, 0.5),
+                                   (x, y), min(r + band // 2,
+                                               config.EMBERWRIGHT_NOVA_MAX),
+                                   1)
+        elif self.attack == "strike":
+            # the temper trail glows under the dash
+            theme.glow(screen, (x, y), 10, config.EMBERWRIGHT_CORE_COLOR,
+                       rings=2, step=4)
+
+    def _render_aura(self, game, screen, ox, oy):
+        """The forge aura: a heat ring under the body that quickens with
+        the act (the base elite/boss ring reads as the Warden's). In the
+        last act it overloads — a white-hot halo radiates off the body
+        so the whole smith sits inside visible furnace light."""
+        if not self.alive:
+            return
+        t = game.stats["time"]
+        x, y = int(self.pos[0]) + ox, int(self.pos[1]) + oy
+        r = int(self.radius) + 7
+        col = (config.EMBERWRIGHT_PHASE3_COLOR if self.phase >= 3
+               else config.EMBERWRIGHT_AURA_COLOR)
+        k = 0.55 + 0.45 * math.sin(t * (3.0 + 1.2 * self.phase))
+        pygame.draw.circle(screen, theme.dim(col, 0.30 * k), (x, y), r, 2)
+        frames = 3 + self.phase  # the gate-frames orbit faster per act
+        for i in range(frames):
+            a = t * (0.7 + 0.35 * self.phase) + i * 2.0 * math.pi / frames
+            p1 = (x + int(math.cos(a) * (r - 3)),
+                  y + int(math.sin(a) * (r - 3)))
+            p2 = (x + int(math.cos(a) * (r + 4)),
+                  y + int(math.sin(a) * (r + 4)))
+            pygame.draw.line(screen, theme.dim(col, 0.75), p1, p2, 1)
+
+    # --- chassis art: the smith himself (detailed character design) -------------------
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        """Furnace torso over a crucible core: dark-iron hull with
+        molten veins, an anvil pauldron pair, a smith's helm with a
+        vertical slit of fire-light, the forge-hammer (animated swing),
+        and the orbiting gate-frames of every door the runner broke."""
+        t = game.stats["time"]
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        px_, py_ = -fy_, fx_
+        accent = self.color
+        core = (config.EMBERWRIGHT_PHASE3_COLOR if self.phase >= 3
+                else config.EMBERWRIGHT_CORE_COLOR)
+        # The last act's metal runs white-hot: a subtle heat tint over
+        # the dark iron. The white-hot read comes from the burning rim,
+        # the overloaded core and the radiating halo — NOT from a pale
+        # hull fill, which would collapse the silhouette into a blob.
+        if self.phase >= 3:
+            hull = theme.mix(hull, config.EMBERWRIGHT_PHASE3_COLOR, 0.22)
+        # hull
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 2)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if flash:
+            return
+        if self.phase >= 3:
+            # white-hot overload: layered heat rings radiate from the
+            # hull edge. Drawn here — after the base floor bloom — so
+            # the glow reads as furnace light emitted by the body, not
+            # a guide ring buried under the grounding shadow. The
+            # innermost ring is thick and near-white so it still reads
+            # against the meteor telegraphs of the last act.
+            for hr, hw, hk in ((4, 4, 0.9), (10, 3, 0.62), (16, 2, 0.42),
+                               (22, 1, 0.26)):
+                pygame.draw.circle(screen, theme.dim(core, hk), (x, y),
+                                   r + hr, hw)
+            # white-hot rim: the heated metal's edge glows
+            pygame.draw.circle(screen, core, (x, y), r - 1, 2)
+        # molten veins: cracks from the core to the rim, pulsing. The
+        # floor stays lit so they read as fire in the seams, not dark
+        # segment lines, even at the trough of the flicker.
+        for i in range(6):
+            a = i * math.pi / 3.0 + 0.3
+            glow_k = 0.65 + 0.30 * math.sin(t * 5.0 + i * 1.7)
+            p1 = (x + int(math.cos(a) * r * 0.30),
+                  y + int(math.sin(a) * r * 0.30))
+            p2 = (x + int(math.cos(a) * (r - 2)),
+                  y + int(math.sin(a) * (r - 2)))
+            pygame.draw.line(screen, theme.dim(core, glow_k), p1, p2, 2)
+        # furnace torso band: the forge door across the chest, drawn
+        # UNDER the core so the crucible reads as a full radial mouth
+        band = pygame.Rect(x - int(r * 0.72), y - int(r * 0.10),
+                           int(r * 1.44), int(r * 0.42))
+        pygame.draw.rect(screen, (58, 52, 48), band)
+        pygame.draw.rect(screen, theme.OUTLINE, band, 1)
+        pygame.draw.line(screen, theme.dim(core, 0.9),
+                         (band.x + 3, band.centery),
+                         (band.right - 3, band.centery), 2)
+        # crucible core: the furnace mouth (bright, breathing). It
+        # overloads act by act — the last act's mouth runs wide.
+        pulse = 0.75 + 0.25 * math.sin(t * (4.0 + self.phase))
+        cr = max(4, int(r * (0.30 + 0.05 * self.phase)))
+        pygame.draw.circle(screen, theme.dim(core, 0.85), (x, y), cr)
+        pygame.draw.circle(screen, theme.lighten(core, 0.35), (x, y),
+                           max(2, int(cr * pulse)))
+        pygame.draw.circle(screen, (255, 250, 235), (x, y),
+                           max(1, int(cr * 0.4)))
+        theme.glow(screen, (x, y), cr, core,
+                   rings=3 if self.phase >= 3 else 2,
+                   step=6 if self.phase >= 3 else 4)
+        # anvil pauldrons: angular steel shoulders with a gold top edge
+        for sgn in (1, -1):
+            sx = x + px_ * sgn * r * 0.78
+            sy = y + py_ * sgn * r * 0.78
+            plate = [(int(sx - fx_ * 7 - px_ * sgn * 9),
+                      int(sy - fy_ * 7 - py_ * sgn * 9)),
+                     (int(sx + fx_ * 5 - px_ * sgn * 11),
+                      int(sy + fy_ * 5 - py_ * sgn * 11)),
+                     (int(sx + fx_ * 9 + px_ * sgn * 4),
+                      int(sy + fy_ * 9 + py_ * sgn * 4)),
+                     (int(sx - fx_ * 4 + px_ * sgn * 10),
+                      int(sy - fy_ * 4 + py_ * sgn * 10))]
+            pygame.draw.polygon(screen, (72, 66, 60), plate)
+            pygame.draw.polygon(screen, theme.OUTLINE, plate, 1)
+            pygame.draw.line(screen, theme.GOLD_BRIGHT, plate[0], plate[1], 2)
+        # smith's helm: crest ridge + the vertical slit of fire-light
+        hx = x + int(fx_ * r * 0.42)
+        hy = y + int(fy_ * r * 0.42)
+        pygame.draw.line(screen, (96, 88, 80),
+                         (hx - int(px_ * r * 0.30), hy - int(py_ * r * 0.30)),
+                         (hx + int(px_ * r * 0.30), hy + int(py_ * r * 0.30)),
+                         3)
+        slit_glow = 0.7 + 0.3 * math.sin(t * 6.0)
+        pygame.draw.line(screen, theme.dim(core, slit_glow),
+                         (hx - int(px_ * r * 0.22) + int(fx_ * 3),
+                          hy - int(py_ * r * 0.22) + int(fy_ * 3)),
+                         (hx + int(px_ * r * 0.22) + int(fx_ * 3),
+                          hy + int(py_ * r * 0.22) + int(fy_ * 3)), 3)
+        pygame.draw.line(screen, (255, 246, 224),
+                         (hx - int(px_ * r * 0.12) + int(fx_ * 4),
+                          hy - int(py_ * r * 0.12) + int(fy_ * 4)),
+                         (hx + int(px_ * r * 0.12) + int(fx_ * 4),
+                          hy + int(py_ * r * 0.12) + int(fy_ * 4)), 1)
+        # the forge-hammer: swing animated off the windup/attack phase
+        swing = self._hammer_offset(game)
+        ha = self.facing + swing
+        hand = (x + int(math.cos(ha) * r * 0.55),
+                y + int(math.sin(ha) * r * 0.55))
+        head_c = (x + int(math.cos(ha) * (r + 12)),
+                  y + int(math.sin(ha) * (r + 12)))
+        pygame.draw.line(screen, (86, 74, 58), hand, head_c, 4)  # haft
+        pygame.draw.line(screen, (140, 120, 92), hand, head_c, 1)
+        # head: steel block with a gold band and a hot edge
+        perp = (-math.sin(ha), math.cos(ha))
+        hwx, hwy = math.cos(ha) * 7, math.sin(ha) * 7
+        block = [(int(head_c[0] - hwx + perp[0] * 9),
+                  int(head_c[1] - hwy + perp[1] * 9)),
+                 (int(head_c[0] + hwx + perp[0] * 9),
+                  int(head_c[1] + hwy + perp[1] * 9)),
+                 (int(head_c[0] + hwx - perp[0] * 9),
+                  int(head_c[1] + hwy - perp[1] * 9)),
+                 (int(head_c[0] - hwx - perp[0] * 9),
+                  int(head_c[1] - hwy - perp[1] * 9))]
+        pygame.draw.polygon(screen, (96, 100, 108), block)
+        pygame.draw.polygon(screen, theme.OUTLINE, block, 1)
+        pygame.draw.line(screen, theme.GOLD_BRIGHT, block[0], block[1], 2)
+        pygame.draw.line(screen, theme.dim(core, 0.9), block[2], block[3], 2)
+        # the orbiting gate-frames: doors he forged, doors the runner
+        # broke — they ride his back and quicken with the act
+        frames = 3 + self.phase
+        for i in range(frames):
+            a = t * (0.7 + 0.35 * self.phase) + i * 2.0 * math.pi / frames
+            gx = x + int(math.cos(a) * (r + 15))
+            gy = y + int(math.sin(a) * (r + 15))
+            w, h = 5, 8
+            col = theme.dim(config.EMBERWRIGHT_SHARD_COLOR,
+                            0.5 + 0.3 * math.sin(t * 3.0 + i))
+            pygame.draw.rect(screen, col, (gx - w, gy - h, w * 2, h), 1)
+            pygame.draw.line(screen, col, (gx - w, gy - h),
+                             (gx + w, gy - h), 1)
+
+    def _hammer_offset(self, game):
+        """Cosmetic swing: raised through the windup, fallen through
+        the slam/strike attack, at rest otherwise."""
+        if self.state == WINDUP and self.attack in ("slam", "strike"):
+            prog = (self.state_t / self.windup_total
+                    if self.windup_total > 0 else 1.0)
+            return -1.1 * prog          # raised back over the shoulder
+        if self.state == ATTACK and self.attack in ("slam", "strike"):
+            prog = (self.state_t / self.active_total
+                    if self.active_total > 0 else 1.0)
+            return -1.1 + 1.9 * min(1.0, prog * 2.2)   # fallen forward
+        return 0.35                      # at rest, resting on the shoulder
+
+
 class Stalker(Enemy):
     """Fast melee skirmisher (§6.4). Orbit footsies, committed lunge
     lines, projectile-hop evade."""
@@ -2809,6 +3526,7 @@ ENEMY_TYPES = {
     "acolyte": IronAcolyte,
     "stalker": Stalker,
     "warden": Warden,
+    "emberwright": Emberwright,
     "cinder": Cinder,
     "bulwark": Bulwark,
     "siphon": Siphon,

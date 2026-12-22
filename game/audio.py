@@ -35,6 +35,9 @@ CUE_NAMES = (
     "siphon_beam", "hookline_ratchet", "hookline_bash", "hookline_thud",
     "deadbolt_scope", "deadbolt_shot", "nexus_zap", "nexus_summon",
     "splitter_lash", "shardling_nip",
+    # The Emberwright (final boss): voice + move/phase cues.
+    "voice_emberwright", "shard_volley", "forge_nova", "gate_call",
+    "meteor_wind", "phase_break",
 )
 
 _rng = random.Random(20261221)
@@ -406,6 +409,41 @@ def _build(name):
     if name == "shardling_nip":
         return _seq(_tone(1050.0, 0.03, "square", vol=0.09),
                     _tone(1400.0, 0.03, "square", vol=0.08), gap=0.06)
+    # --- The Emberwright (final boss) ---
+    if name == "voice_emberwright":
+        # The smith does not chirp, he tolls: a low forge-horn under a
+        # rising anvil ring — deeper and slower than the Warden's gong.
+        return _mix(_tone(55.0, 0.42, vol=0.28, attack=0.012, release=0.20),
+                    _seq(_tone(165.0, 0.10, "saw", vol=0.09, f1=220.0),
+                         _tone(247.0, 0.16, vol=0.11, f1=330.0,
+                               attack=0.01, release=0.08), gap=0.02))
+    if name == "shard_volley":
+        # a fan of forge-shards released: bright crystal shatter
+        return _mix(_noise(0.12, vol=0.20, hp=2400.0, attack=0.002),
+                    _seq(_tone(1560.0, 0.03, "square", vol=0.08),
+                         _tone(2080.0, 0.03, "square", vol=0.07),
+                         _tone(2600.0, 0.04, "square", vol=0.06), gap=0.012))
+    if name == "forge_nova":
+        # the crucible vents: a deep rising whoosh into a bright ring
+        return _mix(_sweep_noise(0.40, 300.0, 2600.0, vol=0.22),
+                    _tone(110.0, 0.40, vol=0.16, f1=440.0, attack=0.05,
+                          release=0.10))
+    if name == "gate_call":
+        # the orbiting gate-frames answer: a rising resonance chord
+        return _seq(_tone(220.0, 0.10, vol=0.10, f1=330.0),
+                    _tone(330.0, 0.10, vol=0.10, f1=440.0),
+                    _tone(440.0, 0.16, vol=0.11, attack=0.02,
+                          release=0.10), gap=0.05)
+    if name == "meteor_wind":
+        # the hall's sky opens: a descending metallic whistle
+        return _sweep_noise(0.55, 3200.0, 500.0, vol=0.20)
+    if name == "phase_break":
+        # an act-break: anvil toll under a shattering upper partial
+        return _mix(_tone(70.0, 0.30, vol=0.30, f1=45.0, attack=0.004,
+                          release=0.14),
+                    _seq(_noise(0.06, vol=0.14, hp=3000.0),
+                         _tone(1240.0, 0.12, vol=0.10, f1=830.0,
+                               attack=0.004, release=0.08), gap=0.03))
     raise KeyError(name)
 
 

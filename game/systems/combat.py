@@ -191,8 +191,9 @@ def update_status_timers(game, target, dt) -> None:
 
 
 def update_zones(game, dt) -> None:
-    """Flame-burst telegraphs, lingering comet zones, and Cinder's
-    scorch pools."""
+    """Flame-burst telegraphs, the Emberwright's meteor impacts,
+    lingering comet zones, and scorch pools (Cinder, temper trail,
+    meteor aftermath)."""
     for z in list(game.zones):
         if z["kind"] == "flame":
             z["delay"] -= dt
@@ -200,6 +201,39 @@ def update_zones(game, dt) -> None:
                 circle_damage(game, z["pos"], z["radius"], z["damage"],
                               z["knockback"], z["effects"])
                 game.fx.burst(z["pos"], (255, 122, 42), 14, life=0.4)
+                game.zones.remove(z)
+        elif z["kind"] == "meteor":
+            # The Emberwright's Meteor Forge: a telegraphed impact —
+            # one burst at the runner through the full damage funnel
+            # (dodge i-frames eat it; a perfect dodge earns the
+            # whiff-punish), then an ember pool is left behind.
+            z["delay"] -= dt
+            if z["delay"] <= 0.0:
+                p = game.player
+                if p.alive and circles_overlap(z["pos"], z["radius"],
+                                               p.pos, p.radius):
+                    away = vsub(p.pos, z["pos"])
+                    if vlength(away) < 0.001:
+                        away = (1.0, 0.0)
+                    damage_player(game, z["damage"], kb_dir=away,
+                                  owner=z.get("owner"),
+                                  knockback=z["knockback"])
+                game.fx.burst(z["pos"], (255, 150, 60), 12, life=0.35)
+                game.fx.ring(z["pos"], z["radius"],
+                             config.EMBERWRIGHT_COLOR, life=0.25)
+                game.add_shake(4.0, 0.15)
+                audio.play("comet_impact")
+                game.zones.append({
+                    "kind": "scorch",
+                    "pos": z["pos"],
+                    "radius": config.EMBERWRIGHT_METEOR_SCORCH_RADIUS,
+                    "life": config.EMBERWRIGHT_METEOR_SCORCH_LIFE,
+                    "total_life": config.EMBERWRIGHT_METEOR_SCORCH_LIFE,
+                    "tick_every": config.EMBERWRIGHT_METEOR_SCORCH_TICK,
+                    "tick_dmg": config.EMBERWRIGHT_METEOR_SCORCH_DAMAGE,
+                    "next": config.EMBERWRIGHT_METEOR_SCORCH_TICK,
+                    "owner": z.get("owner"),
+                })
                 game.zones.remove(z)
         elif z["kind"] == "zone":
             z["life"] -= dt

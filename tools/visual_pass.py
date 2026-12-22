@@ -208,19 +208,79 @@ def scene_generated_room_b(out):
 
 
 def scene_boss_room(out):
-    """The Warden in the final room: boss bar, aura, FINAL ROOM label."""
+    """The Emberwright in the final room (2026-12-21 addendum): the
+    intro cutscene skipped, the fight begun — forge-gold chassis, FINAL
+    ROOM banner, boss bar with phase marks, mid Anvil-Slam telegraph."""
     g = Game(headless=True, seed=7, auto_waves=True)
     g.start_run()
+    assert g.dungeon is not None
     end = g.dungeon.end
     g._load_room(end, entry_side=None)
+    # Skip the intro cutscene: the Emberwright spawns at the anvil.
+    assert g.cutscene is not None
+    g.cutscene.skip()
+    g.step()
     cx, cy = g.arena.center
-    en.spawn_enemy(g, "warden", (cx + 160.0, cy))
-    en.spawn_enemy(g, "stalker", (cx - 220.0, cy + 120.0))
-    g.player.pos = (cx - 60.0, cy)
-    g.input.mouse = (cx + 160.0, cy)
-    for _ in range(40):  # Warden leaves SPAWN, aura pulse visible
-        g.step()
+    e = next(x for x in g.enemies if getattr(x, "boss", False))
+    for _ in range(26):  # leave SPAWN, director starts the (empty) wave
+        g.step()         # so the FINAL ROOM banner is up
+    # Pose: mid Anvil-Slam windup at the pulse peak, facing the runner.
+    e.pos = (cx, cy)
+    e.state = en.WINDUP
+    e.attack = "slam"
+    e.windup_total = config.EMBERWRIGHT_SLAM_WINDUP
+    e.state_t = (2.0 / 3.0) * config.EMBERWRIGHT_SLAM_WINDUP
+    e.facing = math.pi
+    e.locked_dir = (-1.0, 0.0)
+    g.player.pos = (cx - 130.0, cy)
+    g.input.mouse = (cx, cy)
     _save(g, out, "10_boss_room")
+    pygame.quit()
+
+
+def scene_cutscene(out):
+    """The final room's intro cutscene (the operator's 'walk into his
+    room' beat): letterbox bars, the Emberwright's line over the
+    darkened hall with the anvil's glow rising, skip hint on screen."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    assert g.dungeon is not None
+    g._load_room(g.dungeon.end, entry_side=None)
+    assert g.cutscene is not None
+    ticks = 0
+    # Step through the dark phase into the dialogue, onto a long line.
+    while (g.cutscene is not None and g.cutscene.beat_i < 2
+           and ticks < 900):
+        g.step()
+        ticks += 1
+    for _ in range(12):  # let the anvil glow pulse a touch
+        if g.cutscene is None:
+            break
+        g.step()
+    _save(g, out, "17_cutscene")
+    pygame.quit()
+
+
+def scene_emberwright_phase3(out):
+    """The Emberwright's last act (white-hot): the crucible core shifts
+    white, the Meteor Forge rains telegraphed impacts over the runner."""
+    g = Game(headless=True, seed=7, auto_waves=False)
+    g.start_run()  # room 0: a combat room, no cutscene to pose around
+    cx, cy = g.arena.center
+    g.player.pos = (cx - 150.0, cy)
+    e = en.spawn_enemy(g, "emberwright", (cx + 60.0, cy))
+    e.phase = 3
+    e.color = config.EMBERWRIGHT_PHASE3_COLOR
+    e.bar_color = config.EMBERWRIGHT_PHASE3_COLOR
+    e.state = en.STRAFE
+    e.facing = math.pi  # face the runner
+    e._rain_meteors(g)  # the sky opens
+    for z in g.zones:
+        if z["kind"] == "meteor":
+            z["delay"] = z["total_delay"] * 0.35  # bright mid-fuse rings
+    for _ in range(10):
+        g.step()
+    _save(g, out, "18_emberwright_phase3")
     pygame.quit()
 
 
@@ -401,6 +461,8 @@ def main():
     scene_roster_parade(out)
     scene_supply_post(out)
     scene_trade_panel(out)
+    scene_cutscene(out)
+    scene_emberwright_phase3(out)
     print("visual pass complete:", out)
 
 

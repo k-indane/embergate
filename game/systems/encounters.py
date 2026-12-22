@@ -23,17 +23,20 @@ ROOM_KINDS = ("stalker", "hexcaller", "acolyte", "cinder", "bulwark",
               "siphon", "splitter", "hookline", "deadbolt", "nexus")
 
 # The final room's boss (room N of the run). The long-run addendum
-# (2026-12-21) swaps this to the Emberwright; final_plan is the single
+# (2026-12-21) makes it the Emberwright; final_plan is the single
 # funnel every run's last room reads from.
-FINAL_BOSS_KIND = "warden"
+FINAL_BOSS_KIND = "emberwright"
 
 
 def final_plan(settings, spawn_points, rng):
-    """The final room: the run's ultimate boss plus a light add
-    trickle. One wave — the boss's phase transitions are its second
-    act; its own summons (if any) ride on the phase changes."""
-    return boss_plan(settings, spawn_points, rng,
-                     kind=FINAL_BOSS_KIND, add_count=2)
+    """The final room: one EMPTY wave.
+
+    The Emberwright is spawned by the room's cutscene (the intro
+    dialogue owns his entrance; core._spawn_final_boss materializes
+    him at the anvil when it ends) — the director's plan carries no
+    orders. His acts are the room's second act, and his shard
+    sentinels ride his own Shard Call summons."""
+    return [()]
 
 
 def composition_weights(room_index, is_boss=False):

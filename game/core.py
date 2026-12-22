@@ -14,8 +14,8 @@ import pygame
 
 from . import audio, config, settings as settings_mod, theme
 from .dungeon import OPP, generate_dungeon
-from .entities.enemies import (render as render_enemies, update_enemies,
-                               update_portals)
+from .entities.enemies import (render as render_enemies, spawn_enemy,
+                               update_enemies, update_portals)
 from .entities.pickups import drop_coins
 from .entities.pickups import render as render_pickups
 from .entities.pickups import update_pickups
@@ -25,7 +25,9 @@ from .mathx import Vec2
 from .systems import combat, shop as shop_mod, ui
 from .systems.atmosphere import Atmosphere
 from .systems.camera import Shake
-from .systems.encounters import boss_plan, final_plan, room_plan
+from .systems.cutscene import Cutscene
+from .systems.encounters import (FINAL_BOSS_KIND, boss_plan, final_plan,
+                                 room_plan)
 from .systems.fx import FX
 from .systems.scene import Scene, spec_from_config
 from .systems.waves import WaveDirector
@@ -225,6 +227,7 @@ class Game:
         self.runes = {"edge": 0, "haste": 0, "timing": 0}
         self.bonus_max_hp = 0.0
         self.bonus_dmg_mult = 1.0
+        self.cutscene = None
         self.stats = {
             "kills": 0,
             "perfect_dodges": 0,
@@ -278,6 +281,7 @@ class Game:
         self._visited_rooms.add(index)
         self.gatekeeper = (kind == "gatekeeper")
         self.shop = None
+        self.cutscene = None
         self.arena = Arena(spec)
         self.scene = Scene(spec)
         self.scene.bake()
@@ -286,6 +290,11 @@ class Game:
             # panel is player-driven (E in range), the sim never waits.
             self.shop = shop_mod.make_shop(self, self.dungeon.number(index),
                                            index)
+        if kind == "boss":
+            # The final hall: the Emberwright's intro cutscene owns the
+            # entrance; he spawns when it ends (the wave plan carries no
+            # orders — see encounters.final_plan).
+            self.cutscene = Cutscene(self)
         self.enemies = []
         self.portals = []
         self.projectiles = []
@@ -363,8 +372,31 @@ class Game:
 
     # --- Logic ---
 
+    def _spawn_final_boss(self):
+        """The cutscene ends: the Emberwright materializes at the anvil
+        and speaks. The wave plan carries no orders — he IS the room."""
+        pos = self.arena.resolve(self.arena.center, 40.0)
+        e = spawn_enemy(self, FINAL_BOSS_KIND, pos)
+        voice = getattr(e, "VOICE", None)
+        if voice:
+            audio.play(voice)
+
     def step(self) -> None:
         """One fixed logic tick (STEP seconds of real time)."""
+        if self.cutscene is not None:
+            # Final-room intro: the sim is frozen (the smith is still
+            # speaking); cutscene, fx and camera tick. When it ends,
+            # the Emberwright spawns and normal simulation resumes.
+            self.cutscene.update(self, config.STEP)
+            self.fx.update(config.STEP)
+            self.camera.update(config.STEP)
+            if self.cutscene.done:
+                self._spawn_final_boss()
+                self.cutscene = None
+            else:
+                self.input.clear_edges()
+                self.ticks += 1
+            return
         if self.state is State.SHOP:
             # Trading freezes the sim clock entirely (the merchant
             # waits); fx/camera keep ticking so the panel never looks
@@ -476,6 +508,18 @@ class Game:
                                    (zx, zy), int(z["radius"]), 2)
                 pygame.draw.circle(s, theme.dim((255, 140, 50), 0.35),
                                    (zx, zy), max(2, int(z["radius"]) - 4), 1)
+            elif z["kind"] == "meteor":
+                # Emberwright meteor telegraph: a forge-gold ring that
+                # tightens as the fuse burns down, over a dark pit.
+                prog = 1.0 - max(0.0, z["delay"]) / z["total_delay"]
+                r = max(4, int(z["radius"]))
+                pygame.draw.circle(s, (40, 16, 10), (zx, zy), r)  # pit
+                pygame.draw.circle(s, theme.dim(config.EMBERWRIGHT_COLOR,
+                                                0.45 + 0.4 * prog),
+                                   (zx, zy), r, 2)
+                # the falling-metal core: grows as impact nears
+                pygame.draw.circle(s, config.EMBERWRIGHT_CORE_COLOR,
+                                   (zx, zy), max(2, int(r * prog)), 1)
             else:  # scorch: an ember pool still biting
                 r = int(z["radius"])
                 pygame.draw.circle(s, (52, 18, 10), (zx, zy), r)
@@ -521,6 +565,10 @@ class Game:
                 ui.draw_end_fade(self, s)
             if self.transition_phase is not None:
                 ui.draw_transition(self, s)
+        # The final room's intro rides over everything (letterbox,
+        # captions, name card); the sim underneath is frozen — see step().
+        if self.cutscene is not None:
+            self.cutscene.render(self, s)
 
     # --- Run loop ---
 
@@ -552,6 +600,15 @@ class Game:
             if event.type == pygame.QUIT:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
+                if self.cutscene is not None:
+                    # The final-room intro owns the keyboard: skip keys
+                    # jump to the fight; everything else is ignored so no
+                    # gameplay edge latches behind the cutscene.
+                    if event.key in (pygame.K_e, pygame.K_SPACE,
+                                     pygame.K_RETURN, pygame.K_KP_ENTER,
+                                     pygame.K_ESCAPE):
+                        self.cutscene.skip()
+                    continue
                 if event.key == pygame.K_ESCAPE:
                     if self.state is State.SHOP:
                         shop_mod.close(self)

@@ -135,26 +135,27 @@ def test_boss_room_walkthrough_wins():
     end = g.dungeon.end
     g._load_room(end, entry_side=None)
     assert g.waves.boss_room
-    # Materialize the plan's first portal, then drop the Warden.
-    w = g.waves
-    w._start_wave(1)
-    warden = None
-    for _ in range(300):
-        g.step()
-        warden = next((e for e in g.enemies
-                       if getattr(e, "boss", False)), None)
-        if warden is not None:
-            break
-    assert warden is not None, "boss plan must spawn the Warden"
-    w.orders = []       # cancel the remaining adds
-    w.next_order = 0    # SPAWNING -> CLEARING on the next tick
+    # The final hall: the Emberwright's cutscene owns the entrance and
+    # the wave plan carries no orders — skipping the cutscene spawns
+    # him at the anvil (core._spawn_final_boss).
+    assert g.cutscene is not None
+    g.cutscene.skip()
+    g.step()
+    assert g.cutscene is None
+    ember = next((e for e in g.enemies
+                  if getattr(e, "boss", False)), None)
+    assert ember is not None, "the cutscene must spawn the final boss"
+    assert ember.KIND == "emberwright"
     for e in g.enemies:  # the death sweep keys off `alive`, not hp
         e.hp = 0.0
         e.alive = False
-    g.portals.clear()
-    g.step()            # phase moves to CLEARING; death sweep runs
-    g.step()            # wipe complete -> Ember Cache
-    assert w.cache_active
+    # The director was IDLE when the cutscene ended: wave 1 (empty)
+    # starts on the next tick, the empty wave settles into CLEARING the
+    # tick after, and then the wipe check opens the Ember Cache.
+    g.step()            # death sweep; IDLE -> SPAWNING (empty wave)
+    g.step()            # SPAWNING -> CLEARING
+    g.step()            # CLEARING + wipe complete -> Ember Cache
+    assert g.waves.cache_active
     rune = next(pk for pk in g.pickups if isinstance(pk, Rune))
     g.player.pos = rune.pos
     g.step()

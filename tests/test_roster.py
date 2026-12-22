@@ -37,10 +37,14 @@ def test_roster_is_ten_distinct_room_kinds_plus_boss_and_offspring():
     # boss + offspring exist but never appear in room plans
     assert "warden" in ENEMY_TYPES and "shardling" in ENEMY_TYPES
     assert "warden" not in ROOM_KINDS and "shardling" not in ROOM_KINDS
+    # the final boss (2026-12-21 addendum): room-20 exclusive, and the
+    # run's ultimate check — harder than any boss before it
+    assert "emberwright" in ENEMY_TYPES
+    assert "emberwright" not in ROOM_KINDS
 
 
 def test_every_kind_has_personality_and_voice():
-    for kind in ROOM_KINDS + ("warden", "shardling"):
+    for kind in ROOM_KINDS + ("warden", "shardling", "emberwright"):
         cls = ENEMY_TYPES[kind]
         assert len(cls.TAUNTS) >= 3, f"{kind} needs a taunt pool"
         assert cls.VOICE, f"{kind} needs a voice cue"
@@ -72,6 +76,7 @@ def test_composition_curve():
     # boss adds draw from a widened pool without boss/offspring
     wb = composition_weights(0, is_boss=True)
     assert "warden" not in wb and "shardling" not in wb
+    assert "emberwright" not in wb
     assert len(wb) > 3
 
 
@@ -321,7 +326,7 @@ def test_all_kinds_render_headless_with_captions():
     import pygame
 
     g = make_game()
-    kinds = ROOM_KINDS + ("warden", "shardling")
+    kinds = ROOM_KINDS + ("warden", "shardling", "emberwright")
     for i, kind in enumerate(kinds):
         e = spawn_enemy(g, kind, (150.0 + 95.0 * i, 360.0))
         e.state = en.STRAFE
@@ -343,6 +348,10 @@ def test_new_telegraph_shapes_render_headless():
         ("splitter", "lash"), ("shardling", "nip"), ("hookline", "hook"),
         ("hookline", "bash"), ("deadbolt", "scope"), ("nexus", "summon"),
         ("nexus", "zap"),
+        # The Emberwright's six windup telegraphs (2026-12-21 addendum)
+        ("emberwright", "slam"), ("emberwright", "volley"),
+        ("emberwright", "strike"), ("emberwright", "nova"),
+        ("emberwright", "summon"), ("emberwright", "meteor"),
     ]
     for i, (kind, attack) in enumerate(setups):
         e = spawn_enemy(g, kind,
