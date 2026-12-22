@@ -25,7 +25,7 @@ import random
 import pygame
 
 from .. import config, theme
-from .props import draw_props, generate_props
+from .props import draw_props, generate_props, generate_road_scenes
 
 # Band placement constants (window 1280x720, wall 40)
 _DOOR_CLEAR = (296, 424)  # right-band keep-out around the exit gate
@@ -354,6 +354,174 @@ def floor_detail(s, play, rng):
         gx = rng.uniform(l + 40, r - 60)
         pygame.draw.line(s, sheen, (gx, b - cw + 2),
                          (gx + rng.uniform(6, 14), b - cw + 2), 1)
+
+
+def road_story(s, play, rng):
+    """Street-level storytelling across the WHOLE road, centre included:
+    repaired asphalt patches, potholes (some flooded), tyre-scuff pairs,
+    oil pools with an iridescent sheen, faded paint (arrows, hazard
+    chevrons, lane text, a stop line), drain grates, hairline cracks, and
+    scattered debris. Everything here is flat and walkable, so it adds
+    interest to the fight space without becoming cover or clutter. Draws
+    only from the rng it is handed (a dedicated stream from the caller).
+    """
+    l, t, r, b = play
+
+    def pt(margin=24):
+        return (rng.uniform(l + margin, r - margin),
+                rng.uniform(t + margin, b - margin))
+
+    for _ in range(4):  # repaired asphalt patches (fresh seal + old cuts)
+        px, py = pt(44)
+        w, h = rng.uniform(34, 78), rng.uniform(24, 52)
+        fresh = rng.random() < 0.5
+        if fresh:  # fresh sealcoat: darker, but kept readable so it
+            col = theme.mix(theme.ASPHALT_MID, (0, 0, 0),    # reads as a
+                            rng.uniform(0.08, 0.16))          # repair, not a hole
+        else:      # old patch reads lighter / weathered
+            col = theme.mix(theme.ASPHALT, (128, 132, 136),
+                            rng.uniform(0.10, 0.20))
+        rect = pygame.Rect(int(px - w / 2), int(py - h / 2), int(w), int(h))
+        pygame.draw.rect(s, col, rect)
+        # lighter worn seam so the patch edge reads as a repair line
+        pygame.draw.rect(s, theme.mix(col, (150, 156, 162), 0.32), rect, 1)
+        for _ in range(rng.randint(4, 8)):  # patch grain
+            s.set_at((rng.randint(rect.x + 2, rect.right - 2),
+                      rng.randint(rect.y + 2, rect.bottom - 2)),
+                     theme.mix(col, (0, 0, 0), 0.25))
+
+    for _ in range(3):  # potholes, some flooded with a neon glint
+        px, py = pt(36)
+        rw = rng.uniform(9, 20)
+        rh = rw * rng.uniform(0.5, 0.8)
+        pts = []
+        for i in range(9):
+            a = i / 9.0 * 2 * math.pi
+            rr = rng.uniform(0.8, 1.15)
+            pts.append((px + math.cos(a) * rw * rr,
+                        py + math.sin(a) * rh * rr))
+        pygame.draw.polygon(s, (10, 12, 15), pts)
+        pygame.draw.polygon(s, theme.mix(theme.ASPHALT_DEEP, (0, 0, 0), 0.3),
+                            pts, 1)
+        if rng.random() < 0.5:
+            neon = rng.choice([theme.NEON_PINK, theme.NEON_CYAN, theme.VIOLET])
+            pygame.draw.ellipse(
+                s, theme.mix((14, 18, 24), neon, 0.3),
+                (px - rw * 0.5, py - rh * 0.4, rw, rh * 0.8))
+
+    for _ in range(3):  # tyre-scuff pairs: braking / swerving rubber
+        px, py = pt(56)
+        ang = rng.uniform(0, 2 * math.pi)
+        length = rng.uniform(80, 170)
+        curve = rng.uniform(-0.6, 0.6)
+        gap = rng.uniform(7, 12)
+        perp = ang + math.pi / 2
+        col = theme.mix(theme.ASPHALT_DEEP, (0, 0, 0), 0.62)
+        for sgn in (1, -1):
+            pts = []
+            for i in range(9):
+                u = i / 8.0
+                a = ang + curve * u
+                bend = math.sin(u * math.pi) * curve * 18
+                ox = px + math.cos(a) * u * length \
+                    + math.cos(perp) * (sgn * gap / 2 + bend)
+                oy = py + math.sin(a) * u * length \
+                    + math.sin(perp) * (sgn * gap / 2 + bend)
+                pts.append((int(ox), int(oy)))
+            pygame.draw.lines(s, col, False, pts, 3)
+
+    for _ in range(3):  # oil pools with a rainbow sheen rim
+        px, py = pt(44)
+        rw = rng.uniform(16, 34)
+        rh = rw * rng.uniform(0.5, 0.8)
+        pygame.draw.ellipse(s, (11, 13, 17), (px - rw, py - rh, rw * 2, rh * 2))
+        for k, neon in ((0, (92, 62, 132)), (3, (52, 112, 122)),
+                        (6, (122, 92, 52))):
+            pygame.draw.ellipse(
+                s, theme.mix((11, 13, 17), neon, 0.3),
+                (px - rw + k, py - rh + int(k * 0.6),
+                 (rw - k) * 2, (rh - int(k * 0.6)) * 2), 1)
+
+    worn = theme.mix(theme.MARKING_WORN, theme.ASPHALT_MID, 0.28)
+    for _ in range(2):  # faded directional arrows, aligned to the lane
+        px, py = pt(64)
+        ang = rng.choice([0.0, math.pi]) + rng.uniform(-0.12, 0.12)
+        theme.arrow(s, (px, py), ang, rng.uniform(16, 26), worn, 3)
+    for _ in range(1):  # hazard chevron block
+        px, py = pt(54)
+        cw2, ch2 = rng.uniform(30, 54), rng.uniform(12, 20)
+        x0, y0 = int(px - cw2 / 2), int(py - ch2 / 2)
+        pygame.draw.rect(s, theme.mix(theme.MARKING_YELLOW,
+                                      theme.ASPHALT_MID, 0.32),
+                         (x0, y0, cw2, ch2))
+        for i in range(0, int(cw2), 8):
+            pygame.draw.line(s, theme.ASPHALT_MID,
+                             (x0 + i, y0 + ch2), (x0 + i + 6, y0), 3)
+    for _ in range(2):  # faded lane text / numbers
+        px, py = pt(74)
+        txt = rng.choice(["04", "07", "12", "SLOW", "SEC-4"])
+        col = theme.mix((150, 156, 162), theme.ASPHALT_MID,
+                        rng.uniform(0.35, 0.55))
+        surf = theme.font("industrial", rng.choice([20, 26, 32])).render(
+            txt, True, col)
+        s.blit(surf, (int(px), int(py)))
+
+    for _ in range(2):  # drain grates set into the road
+        px, py = pt(44)
+        gw, gh = rng.uniform(18, 28), rng.uniform(12, 18)
+        rect = pygame.Rect(int(px - gw / 2), int(py - gh / 2), int(gw), int(gh))
+        pygame.draw.rect(s, (26, 30, 36), rect)       # recessed frame
+        pygame.draw.rect(s, (66, 72, 80), rect, 1)   # metal rim
+        for k in range(4):  # grate bars
+            pygame.draw.line(s, (58, 64, 72),
+                             (rect.x + 3 + k * 4, rect.y + 2),
+                             (rect.x + 3 + k * 4, rect.bottom - 3), 2)
+
+    crack_col = theme.mix(theme.CRACK, (0, 0, 0), 0.35)
+    for _ in range(5):  # hairline cracks spreading across the road
+        px, py = pt(30)
+        pts = [(px, py)]
+        ang = rng.uniform(0, 2 * math.pi)
+        for _ in range(rng.randint(2, 5)):
+            ang += rng.uniform(-0.9, 0.9)
+            step = rng.uniform(14, 40)
+            pts.append((pts[-1][0] + math.cos(ang) * step,
+                        pts[-1][1] + math.sin(ang) * step))
+        pygame.draw.lines(s, crack_col, False,
+                          [(int(a), int(q)) for a, q in pts], 1)
+
+    for _ in range(10):  # scattered debris across the whole road
+        px, py = pt(20)
+        k = rng.random()
+        if k < 0.35:
+            col = rng.choice([(140, 60, 50), (60, 100, 140), (140, 124, 60),
+                              (90, 96, 104)])
+            pygame.draw.circle(s, col, (int(px), int(py)), rng.choice([1, 2]))
+        elif k < 0.6:
+            col = rng.choice([(110, 114, 120), (84, 90, 98)])
+            pygame.draw.polygon(s, col, [(px, py),
+                                         (px + rng.uniform(3, 6), py + 1),
+                                         (px + rng.uniform(2, 5),
+                                          py + rng.uniform(2, 4)),
+                                         (px + 1, py + rng.uniform(1, 3))])
+        elif k < 0.8:
+            pygame.draw.line(s, (96, 102, 110), (px, py),
+                             (px + rng.uniform(3, 7), py + rng.uniform(-3, 3)), 1)
+        else:
+            pygame.draw.circle(s, (50, 56, 62), (int(px), int(py)), 1)
+
+    for _ in range(80):  # gravel + grain speckle to break up flat asphalt
+        px, py = pt(16)
+        if rng.random() < 0.5:  # lighter worn grain
+            col = theme.mix(theme.ASPHALT, (128, 134, 140),
+                            rng.uniform(0.15, 0.35))
+        else:                   # darker grit
+            col = theme.mix(theme.ASPHALT_DEEP, (0, 0, 0),
+                            rng.uniform(0.2, 0.4))
+        if rng.random() < 0.4:
+            pygame.draw.circle(s, col, (int(px), int(py)), 1)  # gravel
+        else:
+            s.set_at((int(px), int(py)), col)                  # fine grain
 
 
 # --- Perimeter wall kit (spec §2) -------------------------------------------
@@ -809,6 +977,7 @@ class Scene:
         self.vents = []           # steam vent positions
         self.cables = []          # (p1, p2, sag, phase)
         self.props = []           # generated edge clutter (PropSpec list)
+        self.road_scenes = []     # road vignettes (PropSpec list)
 
     def bake(self):
         spec = self.spec
@@ -850,6 +1019,9 @@ class Scene:
         # street wear on its own stream: the shared decoration rng is left
         # untouched so the reviewed baseline decoration stays identical
         floor_detail(s, play, random.Random(spec.seed ^ 0x1D3B3B3B))
+        # road-level storytelling on its own stream (centre included, all
+        # flat/walkable so the fight space stays readable)
+        road_story(s, play, random.Random(spec.seed ^ 0x5EEDC0DE))
         for vx, vy in ((250, 630), (1010, 590), (170, 330)):
             self._vent_grate(s, (vx, vy))
             self.vents.append((vx, vy))
@@ -913,6 +1085,14 @@ class Scene:
         # a generated room gets a different edge layout from the same kit.
         self.props = generate_props(spec, random.Random(spec.seed ^ 0x9E3779B9))
         draw_props(s, self.props, rng)
+
+        # (6c) road-level vignettes on the road itself: wrecked cars, tyre
+        # piles, roadwork. A dedicated rng stream (placement + art) so the
+        # shared decoration rng — and the pillars/cables drawn after — stay
+        # identical to the reviewed baseline.
+        road_rng = random.Random(spec.seed ^ 0x5C0BAD5E)
+        self.road_scenes = generate_road_scenes(spec, road_rng)
+        draw_props(s, self.road_scenes, road_rng)
 
         # (7) heavy circular cover: the four config pillars
         for px, py, pr in spec.pillars:

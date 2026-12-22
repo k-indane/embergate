@@ -2,9 +2,13 @@
 
 The kit is the arena's set dressing — crates, barrels, boxes, pallets,
 drums and the like — placed by `generate_props()` from a `RoomSpec` and a
-private RNG. Placement is biased to the perimeter ring and the corners of
-the walkable rect so the combat centre stays clear (operator rule: edge
-detail, never clutter in the fight space).
+private RNG. Edge placement is biased to the perimeter ring and the
+corners of the walkable rect (operator rule: edge detail, never clutter
+in the fight space). `generate_road_scenes()` adds a second, sparser
+layer of object vignettes ON the road — wrecked cars, tyre piles,
+roadwork — because the operator wanted the road itself to read as
+lived-in; those keep a clear radius at the dodge hub and space scenes
+apart so the fight space stays readable.
 
 Procedural readiness:
   * `generate_props(spec, rng)` reads ONLY the RoomSpec (play rect, wall,
@@ -53,6 +57,9 @@ JERRY_COLS = [(150, 62, 48), (66, 116, 148), (110, 122, 60)]
 HAZARD_COLS = [theme.GOLD_BRIGHT, theme.ORANGE, theme.NEON_CYAN]
 TIRE_DARK = (28, 30, 34)
 TIRE_RIB = (44, 47, 52)
+WRECK_COLS = [(96, 74, 58), (78, 86, 92), (66, 80, 90),
+              (88, 70, 52), (72, 78, 68)]
+CONCRETE = (116, 114, 108)
 
 
 @dataclass(frozen=True)
@@ -257,10 +264,14 @@ def _tires(surf, cx, cy, rad, v, flip, rng):
     for i in range(n):
         oy = int(cy) - i * 2
         ox = int(cx) + (i % 2) * 2 - 1
-        pygame.draw.circle(surf, theme.OUTLINE, (ox, oy), r + 1)
+        pygame.draw.circle(surf, theme.OUTLINE, (ox, oy), r + 2)
+        pygame.draw.circle(surf, theme.mix(TIRE_RIB, (122, 128, 136), 0.45),
+                           (ox, oy), r + 1, 1)   # rim highlight pops off asphalt
         pygame.draw.circle(surf, TIRE_DARK, (ox, oy), r)
-        pygame.draw.circle(surf, TIRE_RIB, (ox, oy), r, 2)
+        pygame.draw.circle(surf, theme.lighten(TIRE_RIB, 0.4), (ox, oy), r, 2)
         pygame.draw.circle(surf, (18, 19, 22), (ox, oy), max(1, int(r * 0.45)))
+        pygame.draw.circle(surf, theme.lighten(TIRE_RIB, 0.6),
+                           (ox, oy), max(1, int(r * 0.22)))
     pygame.draw.circle(surf, theme.lighten(TIRE_RIB, 0.2),
                        (int(cx) - r // 3, int(cy) - r // 3), 1)
 
@@ -288,6 +299,138 @@ def _cone(surf, cx, cy, rad, v, flip, rng):
                        max(1, int(r * 0.5)), 1)
 
 
+def _wreck_car(surf, cx, cy, rad, v, flip, rng):
+    """Abandoned car wreck, top-down and horizontal. Always placed at the
+    'l' size so it reads as a car, not debris. flip mirrors the details
+    (popped hood, rust placement)."""
+    L = int(rad * 4.0)   # length along x
+    W = int(rad * 2.0)   # width along y
+    _shadow(surf, cx, cy, L * 1.04, W * 1.2)
+    x0, y0 = int(cx - L / 2), int(cy - W / 2)
+    body = WRECK_COLS[v % len(WRECK_COLS)]
+    dark = theme.mix(body, (0, 0, 0), 0.45)
+    lighter = theme.lighten(body, 0.20)
+    # body silhouette: rounded rect with cut corners
+    cut = max(4, W // 4)
+    pts = [(x0 + cut, y0), (x0 + L - cut, y0), (x0 + L, y0 + cut),
+           (x0 + L, y0 + W - cut), (x0 + L - cut, y0 + W), (x0 + cut, y0 + W),
+           (x0, y0 + W - cut), (x0, y0 + cut)]
+    pygame.draw.polygon(surf, body, pts)
+    pygame.draw.polygon(surf, theme.OUTLINE, pts, 1)
+    # greenhouse: dark glass at front (windshield) and rear (back window)
+    # with a body-coloured roof strip between — reads as a car from above
+    gx0 = x0 + int(L * 0.30)
+    gx1 = x0 + int(L * 0.74)
+    gy0 = y0 + int(W * 0.16)
+    gy1 = y0 + W - int(W * 0.16)
+    glass = theme.mix(body, (0, 0, 0), 0.58)
+    roof = theme.mix(body, (0, 0, 0), 0.12)
+    ws_w = int(L * 0.11)   # windshield width
+    rw_w = int(L * 0.09)   # rear-window width
+    pygame.draw.rect(surf, glass, (gx0, gy0, ws_w, gy1 - gy0))
+    pygame.draw.rect(surf, roof, (gx0 + ws_w, gy0,
+                                  (gx1 - rw_w) - (gx0 + ws_w), gy1 - gy0))
+    pygame.draw.rect(surf, glass, (gx1 - rw_w, gy0, rw_w, gy1 - gy0))
+    pygame.draw.rect(surf, theme.OUTLINE, (gx0, gy0, gx1 - gx0, gy1 - gy0), 1)
+    # shattered-glass cracks on the windshield
+    for _ in range(rng.randint(2, 4)):
+        wx = rng.uniform(gx0 + 2, gx0 + ws_w - 2)
+        wy = rng.uniform(gy0 + 3, gy1 - 4)
+        pygame.draw.line(surf, theme.mix(glass, (150, 160, 170), 0.4),
+                         (wx, wy), (wx + rng.uniform(-3, 3),
+                                    wy + rng.uniform(-3, 3)), 1)
+    # wheels at the four corners; some flat or missing
+    wr = wh = max(4, W // 4)
+    for (wx, wy) in ((x0 + int(L * 0.14), y0 - 1),
+                     (x0 + int(L * 0.14), y0 + W - wh + 1),
+                     (x0 + int(L * 0.70), y0 - 1),
+                     (x0 + int(L * 0.70), y0 + W - wh + 1)):
+        if rng.random() < 0.22:
+            pygame.draw.ellipse(surf, (12, 13, 16), (wx, wy, wr, wh))
+        else:
+            pygame.draw.rect(surf, (22, 23, 26), (wx, wy, wr, wh))
+            pygame.draw.rect(surf, theme.OUTLINE, (wx, wy, wr, wh), 1)
+            pygame.draw.line(surf, TIRE_RIB, (wx + 1, wy + wh // 2),
+                             (wx + wr - 1, wy + wh // 2), 1)
+    # rust patches + dents
+    for _ in range(rng.randint(2, 4)):
+        rx = rng.uniform(x0 + 4, x0 + L - 12)
+        ry = rng.uniform(y0 + 3, y0 + W - 9)
+        pygame.draw.ellipse(surf, theme.mix(body, theme.RUST, 0.6),
+                            (rx, ry, rng.uniform(5, 12), rng.uniform(4, 8)))
+    for _ in range(rng.randint(1, 2)):  # crumpled panels (not clean holes)
+        dx = rng.uniform(x0 + 6, x0 + L - 14)
+        dy = rng.uniform(y0 + 4, y0 + W - 8)
+        pygame.draw.ellipse(surf, dark, (dx, dy, rng.uniform(5, 10),
+                                         rng.uniform(2, 4)))
+    # hood (front = left): seam + optional popped-open panel
+    pygame.draw.line(surf, dark, (x0 + int(L * 0.30), y0 + 3),
+                     (x0 + int(L * 0.30), y0 + W - 3), 1)
+    if flip:
+        pygame.draw.polygon(surf, lighter,
+                            [(x0 + 1, y0 + 2),
+                             (x0 - int(L * 0.16), y0 + W // 2),
+                             (x0 + 1, y0 + W - 2)])
+
+
+def _car_part(surf, cx, cy, rad, v, flip, rng):
+    """A loose car part scattered from a wreck: door panel, bent panel,
+    or hubcap. Small; reads as debris-with-meaning, not litter."""
+    r = int(rad * 0.9)
+    _shadow(surf, cx, cy, r * 2, r * 1.5)
+    steel = STEEL_BODY[v % len(STEEL_BODY)]
+    dark = theme.mix(steel, (0, 0, 0), 0.42)
+    kind = v % 3
+    if kind == 0:  # door panel with a dark window cutout
+        w, h = int(r * 1.8), int(r * 1.3)
+        rect = pygame.Rect(int(cx - w / 2), int(cy - h / 2), w, h)
+        pygame.draw.rect(surf, steel, rect)
+        pygame.draw.rect(surf, theme.OUTLINE, rect, 1)
+        pygame.draw.rect(surf, (16, 20, 26),
+                         (rect.x + 2, rect.y + 2, w - 4, h // 2 - 2))
+        pygame.draw.line(surf, dark, (rect.x + 1, rect.bottom - 3),
+                         (rect.right - 2, rect.bottom - 3), 1)
+    elif kind == 1:  # bent panel / hood scrap
+        pts = [(cx - r, cy + r // 2), (cx - r // 2, cy - int(r / 1.5)),
+               (cx + r, cy - r // 3), (cx + int(r / 1.5), cy + r)]
+        pygame.draw.polygon(surf, steel, pts)
+        pygame.draw.polygon(surf, theme.OUTLINE, pts, 1)
+        pygame.draw.line(surf, dark, pts[0], pts[2], 1)
+    else:  # hubcap
+        pygame.draw.circle(surf, theme.OUTLINE, (int(cx), int(cy)), r + 1)
+        pygame.draw.circle(surf, theme.lighten(steel, 0.2),
+                           (int(cx), int(cy)), r)
+        pygame.draw.circle(surf, dark, (int(cx), int(cy)), r, 2)
+        pygame.draw.circle(surf, theme.lighten(steel, 0.4),
+                           (int(cx), int(cy)), max(1, r // 3))
+    if rng.random() < 0.6:  # rust fleck
+        pygame.draw.circle(surf, theme.mix(steel, theme.RUST, 0.5),
+                           (int(cx + rng.uniform(-r, r)),
+                            int(cy + rng.uniform(-r, r))), 1)
+
+
+def _barrier(surf, cx, cy, rad, v, flip, rng):
+    """Concrete road barrier (jersey profile) with a hazard stripe band."""
+    w = int(rad * 2.4)
+    h = int(rad * 1.2)
+    _shadow(surf, cx, cy, w * 1.05, h * 1.5)
+    rect = pygame.Rect(int(cx - w / 2), int(cy - h / 2), w, h)
+    inset = max(2, w // 8)
+    pts = [(rect.x, rect.bottom), (rect.x + inset, rect.y),
+           (rect.right - inset, rect.y), (rect.right, rect.bottom)]
+    pygame.draw.polygon(surf, CONCRETE, pts)
+    pygame.draw.polygon(surf, theme.OUTLINE, pts, 1)
+    band = pygame.Rect(rect.x + 2, rect.y + h // 2 - 2, w - 4, 5)
+    hz = HAZARD_COLS[v % len(HAZARD_COLS)]
+    pygame.draw.rect(surf, theme.dim(hz, 0.7), band)
+    for i in range(0, w - 4, 6):
+        pygame.draw.line(surf, theme.OUTLINE,
+                         (band.x + i, band.y), (band.x + i + 3, band.bottom), 1)
+    pygame.draw.line(surf, theme.lighten(CONCRETE, 0.2),
+                     (rect.x + inset, rect.y + 1),
+                     (rect.right - inset, rect.y + 1), 1)
+
+
 # --- Registry ----------------------------------------------------------------
 # kind -> (draw_fn, weight, footprint (w_mult, h_mult) relative to rad).
 # Footprint is the collision box a generated room would use, scaled by the
@@ -303,6 +446,11 @@ _PROP_KINDS = {
     "tires": (_tires, 1.0, (0.9, 0.8)),
     "coolant": (_coolant, 0.7, (0.9, 0.8)),
     "cone": (_cone, 1.0, (0.8, 0.7)),
+    # road-scene kinds: weight 0 keeps them out of the edge generator;
+    # generate_road_scenes() places them explicitly on the road.
+    "wreck_car": (_wreck_car, 0.0, (2.0, 1.0)),
+    "car_part": (_car_part, 0.0, (0.9, 0.7)),
+    "barrier": (_barrier, 0.0, (1.3, 0.65)),
 }
 
 
@@ -326,7 +474,7 @@ def generate_props(spec, rng, spacing=110.0, skip_p=0.10, ring_depth=20.0):
     """
     l, t, r, b = (float(v) for v in spec.play)
     dy0, dy1 = float(spec.door[1]), float(spec.door[2])
-    kinds = list(_PROP_KINDS)
+    kinds = [k for k in _PROP_KINDS if _PROP_KINDS[k][1] > 0]
     weights = [_PROP_KINDS[k][1] for k in kinds]
     sizes = list(SIZE_PX)
     size_w = [SIZE_WEIGHTS[s] for s in sizes]
@@ -395,6 +543,100 @@ def generate_props(spec, rng, spacing=110.0, skip_p=0.10, ring_depth=20.0):
                     place(cx0 + sx * a, cy0 + sy * d)
                 else:
                     place(cx0 + sx * d, cy0 + sy * a)
+    return props
+
+
+def generate_road_scenes(spec, rng, scene_count=None):
+    """Compose sparse object vignettes ON the road, centre included:
+    crash sites, lone wrecks, tyre piles, and roadwork.
+
+    Reads only the RoomSpec (play rect, door, pillars). Avoids pillar
+    footprints and the door approach, keeps a small clear radius at the
+    dodge hub, and spaces scenes apart so the fight space stays
+    readable. Every prop is a PropSpec with a documented footprint, so a
+    generated room can promote them to real obstacles. Returns PropSpecs
+    in draw order.
+    """
+    if scene_count is None:
+        scene_count = rng.randint(2, 4)
+    l, t, r, b = (float(v) for v in spec.play)
+    dy0, dy1 = float(spec.door[1]), float(spec.door[2])
+    cx, cy = (l + r) / 2.0, (t + b) / 2.0
+    props = []
+    anchors = []
+
+    def blocked(x, y):
+        # exit-gate approach + crosswalk (right band)
+        if x > r - 120 and dy0 - 44 <= y <= dy1 + 44:
+            return True
+        # pillar footprints keep a working margin (scenes are bulky)
+        for px, py, pr in spec.pillars:
+            if math.hypot(x - px, y - py) < pr + 46:
+                return True
+        return False
+
+    def pick_anchor():
+        for _ in range(70):
+            ax = rng.uniform(l + 78, r - 78)
+            ay = rng.uniform(t + 66, b - 66)
+            if blocked(ax, ay):
+                continue
+            if math.hypot(ax - cx, ay - cy) < 55:  # keep the dodge hub clear
+                continue
+            if any(math.hypot(ax - bx, ay - by) < 175 for bx, by in anchors):
+                continue
+            return ax, ay
+        return None
+
+    def add(kind, size, x, y, force=False):
+        if not force and blocked(x, y):
+            return
+        props.append(PropSpec(kind, x, y, size, rng.randrange(1 << 30),
+                              rng.random() < 0.5))
+
+    for _ in range(scene_count):
+        spot = pick_anchor()
+        if spot is None:
+            continue
+        ax, ay = spot
+        anchors.append(spot)
+        scene = rng.choices(["crash", "wreck", "tires", "roadwork"],
+                            weights=[0.30, 0.20, 0.25, 0.25], k=1)[0]
+        if scene == "crash":
+            add("wreck_car", "l", ax, ay, force=True)
+            for _ in range(rng.randint(2, 4)):  # scattered parts, clear of hull
+                pa = rng.uniform(0, 2 * math.pi)
+                pd = rng.uniform(38, 62)
+                add("car_part", rng.choice(["s", "m"]),
+                    ax + math.cos(pa) * pd, ay + math.sin(pa) * pd)
+            if rng.random() < 0.6:  # a tyre, parked clear of the wreck
+                ta = rng.uniform(0, 2 * math.pi)
+                td = rng.uniform(48, 68)
+                add("tires", "m", ax + math.cos(ta) * td,
+                    ay + math.sin(ta) * td)
+        elif scene == "wreck":
+            add("wreck_car", "l", ax, ay, force=True)
+            for _ in range(rng.randint(1, 2)):
+                pa = rng.uniform(0, 2 * math.pi)
+                pd = rng.uniform(36, 56)
+                add("car_part", "s", ax + math.cos(pa) * pd,
+                    ay + math.sin(pa) * pd)
+        elif scene == "tires":
+            for _ in range(rng.randint(2, 3)):  # a dumped pile
+                add("tires", rng.choice(["m", "l"]),
+                    ax + rng.uniform(-24, 24), ay + rng.uniform(-18, 18))
+            if rng.random() < 0.5:
+                add("cone", "m", ax + rng.uniform(-42, 42),
+                    ay + rng.uniform(-32, 32))
+        else:  # roadwork: a line of cones behind a barrier
+            n = rng.randint(2, 3)
+            ang = rng.uniform(-0.4, 0.4)
+            for i in range(n):
+                d = (i - (n - 1) / 2.0) * 30
+                add("cone", "m", ax + math.cos(ang) * d,
+                    ay + math.sin(ang) * d)
+            add("barrier", rng.choice(["m", "l"]),
+                ax + rng.uniform(-12, 12), ay + rng.uniform(26, 46))
     return props
 
 
