@@ -3,7 +3,9 @@
 Presentation retheme of the Trial Room (2026-12-21, operator spec).
 Gameplay is untouched: combat logic, hitboxes, controls, arena geometry,
 wave/loot/door rules, and the 1280x720 window are exactly as in
-GAME_DESIGN.md. This doc maps the visual system.
+GAME_DESIGN.md. This doc maps the visual system. A follow-up detail
+pass removed the cursor laser sight and added seed-driven edge clutter,
+enemy armor accents, wall structure, and street wear — presentation only.
 
 ## Modules
 
@@ -11,6 +13,7 @@ GAME_DESIGN.md. This doc maps the visual system.
 |---|---|
 | `game/theme.py` | Palette, role-based fonts (industrial / digital / cjk), cached neon text, bevel/rivet/glow helpers |
 | `game/systems/scene.py` | Modular street kit + `RoomSpec`; bakes the static room once; per-frame light pulses and the exit gate |
+| `game/systems/props.py` | Procedural edge-prop kit: `PropSpec` + seeded `generate_props()` lining room edges/corners with crates, barrels, boxes, and more |
 | `game/systems/atmosphere.py` | Rain, steam wisps, swaying cables, vignette — pure functions of game time |
 | `game/systems/ui.py` | Steel HUD bars, widgets, banners, pause/end screens |
 | `game/config.py` | Presentation constants live in the bottom block; gameplay values above are untouched |
@@ -36,6 +39,14 @@ functions are composable and individually callable:
   The frozen demo room keeps its existing hitboxes, so band-anchored
   furniture is decorative; generated rooms place these with real
   obstacles.
+- **Edge clutter (procedural):** `game/systems/props.py` seeds a
+  perimeter ring plus corner piles of crates, barrels, boxes, pallets,
+  drums, tires, and jerrycans (10 kinds × S/M/L). `generate_props()`
+  reads only the `RoomSpec`, so a generated room gets a different edge
+  layout from the same kit; every kind documents a collision footprint
+  so a generated room can promote props to real obstacles. In this
+  frozen room they are decorative and hug the edges so the combat
+  centre stays clear.
 
 ## Exit gate
 
