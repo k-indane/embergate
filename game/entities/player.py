@@ -178,6 +178,196 @@ class Player:
         return dealt
 
 
+# --- Held-weapon + attack-visual presentation constants --------------------
+# Render-time only: none of these feed gameplay, hitboxes, or RNG. They
+# size the per-weapon held items and the attack overlays so the art agrees
+# with the hit shapes in config.WEAPONS (blade sector r62/66 arc 100/110,
+# thrust 90x13, spin r84, dash lunge 160).
+
+GUN_BODY = (24, 26, 31)     # carried over from the old generic weapon stick
+GUN_HILIGHT = (74, 80, 88)
+GUN_TIP = (128, 136, 146)   # brighter barrel tip: metal catch-light
+BLADE_READY_TILT = 0.45     # rad off the aim: idle sword reads 'held ready'
+BLADE_LEN = 34.0            # px of blade beyond the crossguard
+BLADE_HW_BASE = 2.6         # blade half-width at the crossguard (rim adds 1)
+BLADE_HW_TIP = 0.8          # blade half-width at the tip (~13:1 length:width)
+GRIP_LEN = 8.0              # hand point -> crossguard along the blade angle
+GUARD_SPAN = 8.0            # crossguard half-span: 5.4 px past the blade base
+STAFF_ROD = (62, 68, 78)    # above floor value so the rod reads as an object
+STAFF_TILT = 0.35           # rad off the aim: keeps the rod off the lane dashes
+STAFF_LEN = 20.0            # rod length from the hand point
+SPIN_SWEEPS = 1.5           # blade rotations across the heavy's active window
+SPIN_SEGMENTS = 3           # rotating gold arc segments around the player
+SPIN_ARC_SPAN = 0.9         # rad per arc segment
+
+
+def _arc_points(cx, cy, radius, a0, a1, step=0.1):
+    """Sampled arc polyline. Screen coords: +angle runs clockwise on screen."""
+    n = max(2, int(abs(a1 - a0) / step) + 1)
+    return [(cx + radius * math.cos(a0 + (a1 - a0) * i / n),
+             cy + radius * math.sin(a0 + (a1 - a0) * i / n))
+            for i in range(n + 1)]
+
+
+def _swing_wedge(screen, x, y, radius, a0, a1, k):
+    """Blade sector-hit swing: dim amber fill over the swept range plus a
+    bright thin arc on the leading edge. k is active-phase progress; the
+    alphas fade toward the end so the wedge never reads as a flat blob."""
+    fade = max(0.0, 1.0 - k)
+    if a1 - a0 > 0.02:
+        pad = int(radius) + 2
+        surf = pygame.Surface((2 * pad, 2 * pad), pygame.SRCALPHA)
+        pts = [(pad, pad)] + _arc_points(pad, pad, radius, a0, a1)
+        pygame.draw.polygon(surf, theme.AMBER + (int(56 * fade) + 8,), pts)
+        screen.blit(surf, (int(x) - pad, int(y) - pad))
+    # full swept-range bound, then a hotter leading edge
+    pygame.draw.lines(screen, theme.dim(theme.GOLD_BRIGHT, 0.30 + 0.30 * fade),
+                      False, _arc_points(x, y, radius, a0, a1), 1)
+    pygame.draw.lines(screen, theme.dim(theme.GOLD_BRIGHT, 0.50 + 0.50 * fade),
+                      False, _arc_points(x, y, radius, a1 - 0.45, a1), 2)
+
+
+def _thrust_streak(screen, x, y, aim, k):
+    """Blade thrust (rect hit): fading straight flash along the aim — dim
+    halo quad at the hit's half-width plus a bright core line."""
+    fade = max(0.0, 1.0 - k)
+    length, hw = 90.0, 13.0
+    ca, sa = math.cos(aim), math.sin(aim)
+    px, py = -sa, ca
+    pad = int(length + hw) + 2
+    cx, cy = pad, pad
+    surf = pygame.Surface((2 * pad, 2 * pad), pygame.SRCALPHA)
+    pygame.draw.polygon(surf, theme.AMBER + (int(48 * fade) + 8,), [
+        (cx + px * hw, cy + py * hw),
+        (cx + ca * length + px * hw * 0.5, cy + sa * length + py * hw * 0.5),
+        (cx + ca * length - px * hw * 0.5,
+         cy + sa * length - py * hw * 0.5),
+        (cx - px * hw, cy - py * hw),
+    ])
+    screen.blit(surf, (int(x) - pad, int(y) - pad))
+    pygame.draw.line(
+        screen, theme.dim(theme.GOLD_BRIGHT, 0.35 + 0.65 * fade),
+        (x, y), (x + ca * length * 0.92, y + sa * length * 0.92), 3)
+
+
+def _spin_arcs(screen, x, y, radius, rot):
+    """Blade heavy (spin): faint full ring at the hit radius plus gold arc
+    segments rotating around the player. rot comes from active progress.
+    Gold/amber stays player-side; red is the enemy telegraph language."""
+    pygame.draw.circle(screen, theme.dim(theme.GOLD_BRIGHT, 0.35),
+                       (int(x), int(y)), int(radius), 1)
+    for i in range(SPIN_SEGMENTS):
+        a0 = rot + i * (2.0 * math.pi / SPIN_SEGMENTS)
+        pygame.draw.lines(
+            screen, theme.GOLD_BRIGHT, False,
+            _arc_points(x, y, radius - 2.0, a0, a0 + SPIN_ARC_SPAN), 2)
+
+
+def _dash_streak(screen, origin, pos):
+    """Dash-slash travel streak: tapered bright line from the path origin
+    to the player, dim halo under a gold core."""
+    dx, dy = pos[0] - origin[0], pos[1] - origin[1]
+    n = math.hypot(dx, dy)
+    if n < 2.0:
+        return
+    px, py = -dy / n, dx / n
+    pygame.draw.line(screen, theme.dim(theme.GOLD, 0.40), origin, pos, 5)
+    pygame.draw.polygon(screen, theme.GOLD_BRIGHT, [
+        (origin[0] + px, origin[1] + py),
+        (pos[0] + px * 3.5, pos[1] + py * 3.5),
+        (pos[0] - px * 3.5, pos[1] - py * 3.5),
+        (origin[0] - px, origin[1] - py),
+    ])
+
+
+def _draw_gun(screen, x, y, r, ca, sa, pa, pb):
+    """Repeater held weapon: compact handgun/SMG silhouette along the aim —
+    dark body, top highlight line, brighter barrel tip, grip stub at hand.
+    The dark body is near-floor-value, so it gets the same figure-ground
+    OUTLINE rim as the player body or it vanishes into the asphalt."""
+    b0 = (x + ca * (r - 4), y + sa * (r - 4))
+    b1 = (x + ca * (r + 12), y + sa * (r + 12))
+    gq = (x + ca * (r - 1), y + sa * (r - 1))
+    gq1 = (gq[0] - pa * 5, gq[1] - pb * 5)
+    pygame.draw.line(screen, theme.OUTLINE, b0, b1, 8)
+    pygame.draw.line(screen, theme.OUTLINE, gq, gq1, 5)
+    pygame.draw.line(screen, GUN_BODY, b0, b1, 6)
+    pygame.draw.line(screen, GUN_BODY, gq, gq1, 3)
+    pygame.draw.line(screen, GUN_HILIGHT,
+                     (b0[0] + pa * 2, b0[1] + pb * 2),
+                     (b1[0] + pa * 2, b1[1] + pb * 2), 1)
+    pygame.draw.line(screen, GUN_TIP, b1,
+                     (x + ca * (r + 17), y + sa * (r + 17)), 4)
+
+
+def _draw_sword(screen, x, y, r, aim, blade_ang, forward=0.0):
+    """Ember Blade held weapon: pommel + grip + wide crossguard + thin
+    tapered blade at blade_ang (ready tilt / swing sweep / thrust). The
+    guard overhangs the blade base 5.4 px per side and every landmark sits
+    above floor value, or the whole sword reads as a stray hairline on the
+    dark asphalt."""
+    ca, sa = math.cos(aim), math.sin(aim)
+    gx, gy = x + ca * (r - 4 + forward), y + sa * (r - 4 + forward)
+    bc, bs = math.cos(blade_ang), math.sin(blade_ang)
+    px, py = -bs, bc  # perpendicular to the blade
+    guard = (gx + bc * GRIP_LEN, gy + bs * GRIP_LEN)
+    # pommel dot just behind the hand, then the grip up to the crossguard
+    pygame.draw.circle(screen, theme.lighten((70, 56, 44), 0.35),
+                       (int(gx - bc * 2), int(gy - bs * 2)), 2)
+    pygame.draw.line(screen, (70, 56, 44), (gx, gy), guard, 3)
+    # crossguard: 16 px bar; the overhang past the blade base is the
+    # landmark that makes the silhouette read as a sword
+    pygame.draw.line(screen, theme.lighten(theme.STEEL_EDGE, 0.15),
+                     (guard[0] + px * GUARD_SPAN, guard[1] + py * GUARD_SPAN),
+                     (guard[0] - px * GUARD_SPAN, guard[1] - py * GUARD_SPAN),
+                     4)
+    tip = (guard[0] + bc * BLADE_LEN, guard[1] + bs * BLADE_LEN)
+    hb, ht = BLADE_HW_BASE, BLADE_HW_TIP
+    # 1 px dark rim under the fill: same figure-ground treatment as _draw_gun
+    pygame.draw.polygon(screen, theme.OUTLINE, [
+        (guard[0] + px * (hb + 1.0), guard[1] + py * (hb + 1.0)),
+        (tip[0] + px * (ht + 1.0), tip[1] + py * (ht + 1.0)),
+        (tip[0] - px * (ht + 1.0), tip[1] - py * (ht + 1.0)),
+        (guard[0] - px * (hb + 1.0), guard[1] - py * (hb + 1.0)),
+    ])
+    pygame.draw.polygon(screen, theme.lighten(theme.STEEL_EDGE, 0.40), [
+        (guard[0] + px * hb, guard[1] + py * hb),
+        (tip[0] + px * ht, tip[1] + py * ht),
+        (tip[0] - px * ht, tip[1] - py * ht),
+        (guard[0] - px * hb, guard[1] - py * hb),
+    ])
+    # cutting edge: brighter line down one side of the blade
+    pygame.draw.line(screen, theme.lighten(theme.STEEL_EDGE, 0.65),
+                     (guard[0] + px * hb, guard[1] + py * hb),
+                     (tip[0] + px * ht, tip[1] + py * ht), 1)
+
+
+def _draw_staff(screen, x, y, r, aim, ticks, cast):
+    """Arcane Focus held weapon: rod tilted off the aim axis (mirroring the
+    sword's ready tilt, so it never lies along the floor's horizontal lane
+    dashes) with the glowing violet orb at the tip. The pulse comes off
+    game.ticks (render-time only — no RNG, no state) and the orb brightens
+    for a few ticks at cast."""
+    ca, sa = math.cos(aim), math.sin(aim)
+    sc, ss = math.cos(aim + STAFF_TILT), math.sin(aim + STAFF_TILT)
+    s0 = (x + ca * (r - 6), y + sa * (r - 6))  # hand point on the aim axis
+    tip = (s0[0] + sc * STAFF_LEN, s0[1] + ss * STAFF_LEN)
+    pygame.draw.line(screen, STAFF_ROD, s0, tip, 4)
+    # edge highlight along one side (perpendicular to the rod)
+    pygame.draw.line(screen, theme.lighten(STAFF_ROD, 0.35),
+                     (s0[0] - ss * 1.5, s0[1] + sc * 1.5),
+                     (tip[0] - ss * 1.5, tip[1] + sc * 1.5), 1)
+    orb_r = 4.0 + 0.5 * math.sin(ticks * 0.1)
+    col = theme.lighten(theme.VIOLET, 0.25)
+    if cast:
+        orb_r += 1.2
+        col = theme.lighten(theme.VIOLET, 0.55)
+    ri = max(1, int(round(orb_r)))
+    tx, ty = int(tip[0]), int(tip[1])
+    pygame.draw.circle(screen, col, (tx, ty), ri)
+    theme.glow(screen, (tx, ty), ri, col, rings=2, step=3)
+
+
 def render(game, screen, offset):
     """Edgerunner (spec §4): top-down mercenary in an amber-gold armored
     street jacket (#E8A838) with a directional weapon. Aim reads from the
@@ -240,9 +430,56 @@ def render(game, screen, offset):
     vx, vy = int(x + ca * r * 0.45), int(y + sa * r * 0.45)
     pygame.draw.circle(screen, theme.NEON_CYAN, (vx, vy), 2)
     theme.glow(screen, (vx, vy), 2, theme.NEON_CYAN, rings=1, step=2)
-    # directional weapon
-    w0 = (x + ca * (r - 6), y + sa * (r - 6))
-    w1 = (x + ca * (r + 10), y + sa * (r + 10))
-    pygame.draw.line(screen, (24, 26, 31), w0, w1, 4)
-    pygame.draw.line(screen, (74, 80, 88),
-                     (w0[0] + pa, w0[1] + pb), (w1[0] + pa, w1[1] + pb), 1)
+    # --- Held weapon + attack visuals (presentation only) ----------------
+    # The held item is keyed on the equipped weapon; the in-flight
+    # overlays read AttackExecutor phase/t so they track the lunge. All
+    # pure render math: no RNG, no state writes, no gameplay numbers.
+    held = p.weapon_index
+    cur = p.atk.current
+    if cur is not None and cur.weapon != held:
+        cur = None  # defensive: switching clears current; never rely on it
+    hit = None
+    if cur is not None:
+        wdef = config.WEAPONS[held]
+        hit = (wdef.hits[cur.hit_index] if cur.kind == "light"
+               else wdef.heavy if cur.kind == "heavy" else wdef.ability)
+    active = (cur is not None and cur.phase == "active" and hit is not None
+              and hit.active > 0.0)
+
+    if held == 1:
+        # Ember Blade: sword pose and swing/thrust/spin overlay come from
+        # the same attack state so the blade and the arc agree.
+        blade_ang = p.aim + BLADE_READY_TILT
+        forward = 0.0
+        if (cur is not None and cur.kind == "light" and cur.hit_index == 2
+                and cur.phase in ("windup", "active")):
+            blade_ang = p.aim  # thrust pose: blade forward along the aim
+            forward = 6.0
+        if active:
+            k = min(1.0, cur.t / hit.active)
+            if hit.shape == "sector":
+                arc = math.radians(hit.arc_deg)
+                a0 = p.aim - arc / 2.0
+                blade_ang = a0 + k * arc  # sweep the held blade with it
+                _swing_wedge(screen, x, y, hit.radius, a0, blade_ang, k)
+            elif hit.shape == "rect":
+                _thrust_streak(screen, x, y, p.aim, k)
+            elif hit.shape == "spin":
+                rot = p.aim + k * SPIN_SWEEPS * 2.0 * math.pi
+                blade_ang = rot
+                _spin_arcs(screen, x, y, hit.radius, rot)
+        _draw_sword(screen, x, y, r, p.aim, blade_ang, forward=forward)
+    elif held == 2:
+        # Arcane Focus: orb pulses off game.ticks; brightens at cast.
+        cast = (cur is not None and cur.kind == "ability"
+                and cur.phase in ("windup", "active", "recover"))
+        _draw_staff(screen, x, y, r, p.aim, game.ticks, cast)
+    else:
+        _draw_gun(screen, x, y, r, ca, sa, pa, pb)
+
+    # Dash-slash travel streak: belongs to the executor's path
+    # (prev_pos -> pos), so it draws over the body after the held item.
+    if active and hit.shape == "dash":
+        origin = cur.prev_pos if cur.prev_pos is not None else p.pos
+        _dash_streak(screen, (int(origin[0]) + ox, int(origin[1]) + oy),
+                     (x, y))

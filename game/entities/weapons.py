@@ -18,13 +18,18 @@ Field meanings per shape, where the design doc is loose:
 
 import math
 
-from .. import audio, config
+from .. import audio, config, theme
 from ..mathx import (
     point_seg_dist, rect_overlap, sector_overlap, vadd, vdist, vlength, vsub,
     vscale, vunit,
 )
 from ..systems import combat
 from .projectiles import Projectile, parse_pierce
+
+# Presentation-only cadence for the dash-slash afterimages: seconds of
+# travel between fx.ghost spawns. Ghosts consume no RNG and touch no
+# gameplay state, so headless/bot determinism is unaffected.
+DASH_GHOST_STEP = 0.05
 
 
 def parse_effects(effect: str) -> tuple:
@@ -84,7 +89,21 @@ class AttackExecutor:
                 audio.play("comet_wind")
             self._start("heavy", -1, w.heavy)
         elif kind == "ability":
-            if self._committed() or self.ability_cd[self.p.weapon_index] > 0.0:
+            if self._committed():
+                return
+            if self.ability_cd[self.p.weapon_index] > 0.0:
+                # A cooldown press used to be silent — it read as "the
+                # ability does nothing". One light-grey ring at the player
+                # is the in-world 'not ready' cue (the HUD radial shows
+                # the arc); dimmer values drown on the dark floor. Radius
+                # is nominal 32 because fx.ring draws radius*(0.5 + 0.5*k):
+                # a smaller ring draws underneath the r14 player body early
+                # in its life instead of around it. Rings consume no RNG;
+                # _committed() rejects and the switch raise stay silent.
+                if self.game is not None:
+                    self.game.fx.ring(self.p.pos, 32.0,
+                                      theme.lighten(theme.STEEL_EDGE, 0.25),
+                                      life=0.25)
                 return
             self.ability_cd[self.p.weapon_index] = w.ability_cooldown
             self._start("ability", -1, w.ability)
@@ -192,6 +211,14 @@ class AttackExecutor:
             else:
                 self._end_lunge()
             self.p.move_mult = w.light_move_mult if c.kind == "light" else 1.0
+            # Dash-slash afterimages (presentation): one ghost per
+            # DASH_GHOST_STEP of travel, quantised off c.t — no extra
+            # state, no RNG (ghosts are pure fx).
+            if (hit.shape == "dash" and self.game is not None
+                    and int(c.t / DASH_GHOST_STEP)
+                    > int((c.t - dt) / DASH_GHOST_STEP)):
+                self.game.fx.ghost(self.p.pos, theme.GOLD_BRIGHT,
+                                   radius=int(self.p.radius), life=0.2)
             if hit.active <= 0.0 or c.t >= hit.active:
                 c.t = 0.0
                 c.phase = "recover"
@@ -411,6 +438,16 @@ class AttackExecutor:
         g, p = self.game, self.p
         point = self._clamped_mouse_point(hit.clamp_range)
         point = g.arena.resolve(point, p.radius)
+        old = p.pos
         g.fx.burst(p.pos, (160, 220, 255), 8, life=0.3)
         p.pos = point
         g.fx.burst(p.pos, (160, 220, 255), 8, life=0.3)
+        # Teleport read (presentation only): beam along the jump path,
+        # ring at the destination, afterimage at the origin. The ring is
+        # wide enough (r34) that within a few ticks it draws clearly
+        # outside the r14 player body instead of merging into it. The two
+        # bursts above stay the blink's only RNG draws; beams, rings and
+        # ghosts consume none.
+        g.fx.chain([old, point], color=(190, 150, 255), life=0.15)
+        g.fx.ring(point, 34.0, theme.VIOLET, life=0.35)
+        g.fx.ghost(old, theme.VIOLET, radius=int(p.radius))
