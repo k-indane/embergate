@@ -59,6 +59,7 @@ class Enemy:
 
     KIND = "base"
     COLOR = (200, 200, 200)
+    CHASSIS_TONE = theme.CHASSIS_AMBER_DARK
     EVADE_CHANCE_DEFAULT = 0.0
 
     def __init__(self, game, pos):
@@ -408,6 +409,95 @@ class Enemy:
     def _attack_cooldown(self, attack):
         return 1.0
 
+    # --- rendering (§8.4 shared pass; per-kind art is the hook) ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        """Generic chassis: a plain hull disc. Every roster kind
+        overrides this hook with its own art (spec §4)."""
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+
+    def _render_telegraph(self, screen, ox, oy):
+        if self.state != WINDUP:
+            if self.state == ATTACK and self.attack == "slam":
+                pts = [(int(x) + ox, int(y) + oy) for x, y in
+                       _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
+                                   config.ACOL_SLAM_ARC)]
+                pygame.draw.polygon(screen, _tele_color(0.55), pts)  # impact flash
+                pygame.draw.polygon(screen, config.TELEGRAPH_RED, pts, 3)
+            return
+        prog = self.state_t / self.windup_total if self.windup_total > 0 else 1.0
+        inten = _pulse(prog)
+        color = _tele_color(0.35 + 0.65 * inten)
+        width = 1 + int(3 * inten)
+        x = int(self.pos[0]) + ox
+        y = int(self.pos[1]) + oy
+        if self.attack == "orb":
+            r = max(4, int(30 * (1.0 - prog) + 8))
+            pygame.draw.circle(screen, _tele_color(0.18), (x, y), r)  # filled
+            pygame.draw.circle(screen, color, (x, y), r, 2)
+            end = (x + int(self.locked_dir[0] * 100), y + int(self.locked_dir[1] * 100))
+            pygame.draw.line(screen, _tele_color(0.3), (x, y), end, 1)
+        elif self.attack == "slam":
+            pts = [(int(px) + ox, int(py) + oy) for px, py in
+                   _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
+                               config.ACOL_SLAM_ARC)]
+            pygame.draw.polygon(screen, _tele_color(0.30), pts)  # filled wedge
+            pygame.draw.polygon(screen, color, pts, width)       # bright rim
+        elif self.attack == "charge":
+            length = config.ACOL_CHARGE_SPEED * config.ACOL_CHARGE_TIME
+            end = (x + int(self.locked_dir[0] * length),
+                   y + int(self.locked_dir[1] * length))
+            pygame.draw.line(screen, theme.dim(color, 0.4), (x, y), end, width + 2)
+            pygame.draw.line(screen, color, (x, y), end, width)
+        elif self.attack == "lunge":
+            length = config.STALK_LUNGE_SPEED * config.STALK_LUNGE_TIME
+            end = (x + int(self.locked_dir[0] * length),
+                   y + int(self.locked_dir[1] * length))
+            pygame.draw.line(screen, theme.dim(color, 0.4), (x, y), end, width + 2)
+            pygame.draw.line(screen, color, (x, y), end, width)
+
+    def _render_body(self, game, screen, ox, oy):
+        """Night City chassis shared pass (spec §4, §8.4): spawn
+        materialization, ground shadow, floor bloom, evade ghost, hull
+        tone with windup brightening, hit flash, and status pips. The
+        per-kind chassis art is the _draw_chassis hook."""
+        x = int(self.pos[0]) + ox
+        y = int(self.pos[1]) + oy
+        r = int(self.radius)
+        accent = self.color
+        flash = self._flash_t > 0.0 or self.state == FLINCH
+        if self.state == SPAWN:
+            prog = self.state_t / config.ENEMY_SPAWN_TIME if config.ENEMY_SPAWN_TIME > 0 else 1.0
+            pygame.draw.circle(screen, accent, (x, y), max(2, int(r * prog)))
+            pygame.draw.circle(screen, config.PORTAL_CORE, (x, y), r + 4, 1)
+            return
+        # ground shadow + soft floor bloom in the enemy's accent color
+        pygame.draw.ellipse(screen, theme.SHADOW,
+                            (x - r, y - r + 4, 2 * r, 2 * r - 3))
+        pygame.draw.circle(screen, theme.dim(accent, 0.14), (x, y), r + 6)
+        if self.state == EVADE:
+            back = (x - int(self.evade_dir[0] * 12),
+                    y - int(self.evade_dir[1] * 12))
+            pygame.draw.circle(screen, theme.scale(accent, 0.4), back, r, 1)
+        # Dark armor chassis per kind; the optics/plating carry the accent
+        # color so enemies pop without becoming flat color blobs.
+        if flash:
+            hull = (248, 250, 255)
+        else:
+            hull = self.CHASSIS_TONE
+            if self.state == WINDUP and self.attack != "orb":
+                hull = theme.lighten(hull, 0.25)
+
+        # Per-kind art: Stalker._draw_chassis, Hexcaller._draw_chassis,
+        # IronAcolyte._draw_chassis.
+        self._draw_chassis(game, screen, x, y, r, hull, flash)
+        # status pips
+        if self.statuses.get("burn") is not None:
+            pygame.draw.circle(screen, (255, 122, 42), (x, y - r - 6), 2)
+        if self.statuses.get("sunder", 0.0) > 0.0:
+            pygame.draw.circle(screen, theme.VIOLET, (x + 7, y - r - 6), 2)
+
 
 class Hexcaller(Enemy):
     """Ranged caster (§6.2). Engage band 240-400, retreat below 220,
@@ -415,6 +505,7 @@ class Hexcaller(Enemy):
 
     KIND = "hexcaller"
     COLOR = config.HEX_COLOR
+    CHASSIS_TONE = theme.CHASSIS_VIOLET_DARK
     EVADE_CHANCE_DEFAULT = config.HEX_EVADE_CHANCE
 
     def __init__(self, game, pos):
@@ -558,6 +649,53 @@ class Hexcaller(Enemy):
         return (config.HEX_EVADE_SPEED, config.HEX_EVADE_TIME,
                 config.HEX_EVADE_COOLDOWN)
 
+    # --- chassis art (§4) ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        """Violet two-eyed bot: rounded dark chassis, glowing plating."""
+        bob = int(2.0 * math.sin(game.stats["time"] * 3.0 + self.eid))
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        px_, py_ = -fy_, fx_
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            # shoulder pauldrons: dark armor with a bright violet rim
+            for sgn in (1, -1):
+                sx = x + px_ * sgn * r * 0.7 - fx_ * r * 0.08
+                sy = y + py_ * sgn * r * 0.7 - fy_ * r * 0.08 + bob
+                pygame.draw.circle(screen, theme.OUTLINE,
+                                   (int(sx), int(sy)), 4)
+                pygame.draw.circle(
+                    screen, theme.lighten(theme.CHASSIS_VIOLET_DARK, 0.22),
+                    (int(sx), int(sy)), 3)
+                pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.85),
+                                   (int(sx), int(sy)), 3, 1)
+            # glowing chest plate with a bright rim edge (reads as armor)
+            plate = [(x - r + 2, y - 1 + bob), (x - r + 5, y - r + 4 + bob),
+                     (x + r - 5, y - r + 4 + bob), (x + r - 2, y - 1 + bob)]
+            pygame.draw.polygon(screen, theme.dim(theme.VIOLET, 0.5), plate)
+            pygame.draw.polygon(screen, theme.dim(theme.VIOLET, 0.8), plate, 1)
+            pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.6),
+                               (x, y), r, 1)
+            # back thruster vents (opposite facing) with a bright violet glow
+            for sgn in (1, -1):
+                tx = x - fx_ * r * 0.6 + px_ * sgn * r * 0.4
+                ty = y - fy_ * r * 0.6 + py_ * sgn * r * 0.4 + bob
+                pygame.draw.circle(
+                    screen, theme.mix(theme.CHASSIS_VIOLET_DARK, (0, 0, 0), 0.3),
+                    (int(tx), int(ty)), 3)
+                pygame.draw.circle(screen, theme.VIOLET, (int(tx), int(ty)), 1)
+                theme.glow(screen, (int(tx), int(ty)), 1, theme.VIOLET,
+                           rings=1, step=2)
+            for sgn in (1, -1):
+                ex = x + fx_ * r * 0.42 + px_ * sgn * r * 0.40
+                ey = y + fy_ * r * 0.42 + py_ * sgn * r * 0.40 + bob
+                pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.55),
+                                   (int(ex), int(ey)), 3)
+                pygame.draw.circle(screen, theme.VIOLET, (int(ex), int(ey)), 2)
+                pygame.draw.circle(screen, (242, 232, 255),
+                                   (int(ex), int(ey)), 1)
+
 
 class IronAcolyte(Enemy):
     """Melee bruiser (§6.3). Overhead Slam up close, committed Charge
@@ -565,6 +703,7 @@ class IronAcolyte(Enemy):
 
     KIND = "acolyte"
     COLOR = config.ACOL_COLOR
+    CHASSIS_TONE = theme.CHASSIS_AMBER_DARK
     EVADE_CHANCE_DEFAULT = config.ACOL_EVADE_CHANCE
 
     def __init__(self, game, pos):
@@ -713,6 +852,64 @@ class IronAcolyte(Enemy):
         return (config.ACOL_EVADE_SPEED, config.ACOL_EVADE_TIME,
                 config.ACOL_EVADE_COOLDOWN)
 
+    # --- chassis art (§4) ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        """Heavy bot: bulkier chassis, amber hazard trim, two eyes."""
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        px_, py_ = -fy_, fx_
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 2)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            # front chest armor cap on the facing side: a clearly brighter
+            # plate with a lit inner edge, giving the heavy bot bulk + a
+            # readable direction (silhouette stays circular = hitbox-honest)
+            base_a = math.atan2(fy_, fx_)
+            half = math.radians(58)
+            cap = [(x + math.cos(base_a - half + 2 * half * i / 8.0) * (r - 1),
+                    y + math.sin(base_a - half + 2 * half * i / 8.0) * (r - 1))
+                   for i in range(9)]
+            pygame.draw.polygon(screen, theme.lighten(hull, 0.42), cap)
+            pygame.draw.line(screen, theme.lighten(hull, 0.62),
+                             cap[0], cap[8], 1)
+            # back exhaust pipes at the rim with a bright orange glow
+            for sgn in (1, -1):
+                ex = x - fx_ * r * 0.78 + px_ * sgn * r * 0.34
+                ey = y - fy_ * r * 0.78 + py_ * sgn * r * 0.34
+                pygame.draw.circle(screen, (26, 24, 22), (int(ex), int(ey)), 3)
+                pygame.draw.circle(screen, theme.dim(theme.ORANGE, 0.9),
+                                   (int(ex), int(ey)), 2, 1)
+                pygame.draw.circle(screen, theme.ORANGE, (int(ex), int(ey)), 1)
+                theme.glow(screen, (int(ex), int(ey)), 2, theme.ORANGE,
+                           rings=2, step=2)
+            pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 2)
+            # shoulder slam-armor blocks: cool steel plate (contrast against
+            # the warm hull), gold top edge, bright hazard chevrons
+            for sgn in (1, -1):
+                plx = x + sgn * (r - 3)
+                ply = y - r + 5
+                pygame.draw.rect(screen, (52, 56, 62),
+                                 (plx - 4, ply - 3, 9, 8))
+                pygame.draw.rect(screen, theme.OUTLINE,
+                                 (plx - 4, ply - 3, 9, 8), 1)
+                pygame.draw.line(screen, theme.GOLD_BRIGHT,
+                                 (plx - 3, ply - 2), (plx + 4, ply - 2), 2)
+                pygame.draw.line(screen, theme.ORANGE,
+                                 (plx - 2, ply + 3), (plx, ply), 1)
+                pygame.draw.line(screen, theme.ORANGE,
+                                 (plx, ply), (plx + 2, ply + 3), 1)
+            pygame.draw.line(screen, theme.dim(theme.ORANGE, 0.85),
+                             (x - r + 3, y + int(r * 0.42)),
+                             (x + r - 3, y + int(r * 0.42)), 2)
+            for sgn in (1, -1):  # two amber optic eyes
+                ex = x + fx_ * r * 0.4 + px_ * sgn * r * 0.36
+                ey = y + fy_ * r * 0.4 + py_ * sgn * r * 0.36
+                pygame.draw.circle(screen, theme.dim(theme.ORANGE, 0.45),
+                                   (int(ex), int(ey)), 3)
+                pygame.draw.circle(screen, theme.ORANGE, (int(ex), int(ey)), 2)
+                pygame.draw.circle(screen, (255, 232, 190),
+                                   (int(ex), int(ey)), 1)
+
 
 class Stalker(Enemy):
     """Fast melee skirmisher (§6.4). Orbit footsies, committed lunge
@@ -720,6 +917,7 @@ class Stalker(Enemy):
 
     KIND = "stalker"
     COLOR = config.STALK_COLOR
+    CHASSIS_TONE = theme.CHASSIS_DARK
     EVADE_CHANCE_DEFAULT = config.STALK_EVADE_CHANCE
 
     def __init__(self, game, pos):
@@ -827,6 +1025,45 @@ class Stalker(Enemy):
         return (config.STALK_EVADE_SPEED, config.STALK_EVADE_TIME,
                 config.STALK_EVADE_COOLDOWN)
 
+    # --- chassis art (§4) ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        """Spider drone: dark metallic hull, 4 articulated X-legs."""
+        t = game.stats["time"] * 25.0 + self.eid
+        leg = (210, 216, 224) if flash else (76, 84, 94)
+        joint = theme.lighten(theme.CHASSIS_STEEL, 0.4)   # bright articulation
+        stud = theme.lighten(theme.CHASSIS_STEEL, 0.55)   # bright hull studs
+        for i in range(4):
+            a = i * math.pi / 2.0 + math.pi / 4.0 + 0.22 * math.sin(t + i)
+            dx, dy = math.cos(a), math.sin(a)
+            px, py = -dy, dx
+            k = 3.0 * math.sin(t * 1.3 + i)
+            knee = (x + dx * r * 0.8 + px * k, y + dy * r * 0.8 + py * k)
+            foot = (x + dx * (r + 7), y + dy * (r + 7))
+            pygame.draw.line(screen, leg, (x, y), knee, 2)
+            pygame.draw.line(screen, leg, knee, foot, 2)
+            if not flash:
+                pygame.draw.circle(screen, joint,
+                                   (int(knee[0]), int(knee[1])), 1)
+                pygame.draw.circle(screen, theme.TOXIC_GREEN,
+                                   (int(foot[0]), int(foot[1])), 1)
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 1)
+            # four bright sensor studs on the hull shoulders (between legs)
+            for i in range(4):
+                a = i * math.pi / 2.0
+                pygame.draw.circle(
+                    screen, stud,
+                    (x + int(math.cos(a) * r * 0.82),
+                     y + int(math.sin(a) * r * 0.82)), 1)
+            pygame.draw.circle(screen, theme.dim(theme.TOXIC_GREEN, 0.5),
+                               (x, y), max(2, int(r * 0.62)), 2)
+            pygame.draw.circle(screen, theme.TOXIC_GREEN, (x, y),
+                               max(1, int(r * 0.34)))
+            pygame.draw.circle(screen, (222, 255, 205), (x, y), 1)
+
 
 ENEMY_TYPES = {
     "hexcaller": Hexcaller,
@@ -898,6 +1135,9 @@ def update_enemies(game, dt):
 # Telegraph geometry, pulse timing, and hitboxes are unchanged from the
 # original pass; only the chassis art and colors are retoned. Bodies stay
 # dark with blazing optics so they pop against the dark asphalt.
+#
+# Per-enemy telegraph/body drawing is a method on Enemy; the per-kind
+# chassis art is an overridden hook on each subclass.
 
 def _pulse(progress):
     """Three pulses across a windup, peaking at 33 / 66 / 100 %."""
@@ -921,16 +1161,20 @@ def _sector_pts(center, facing, r, arc_deg, steps=14):
 
 
 def render(game, screen, offset):
-    """Draw portals, then every windup telegraph, then every body. The
-    two per-enemy helpers take the enemy as their first argument."""
+    """Draw portals, then every windup telegraph, then every body.
+
+    The per-enemy halves are Enemy methods; the isinstance filters
+    keep the DummyTarget stand-ins that tests inject into game.enemies
+    out of the draw.
+    """
     ox, oy = offset
     _render_portals(game, screen, ox, oy)
     for e in game.enemies:
         if isinstance(e, Enemy):
-            _render_telegraph(e, screen, ox, oy)
+            e._render_telegraph(screen, ox, oy)
     for e in game.enemies:
         if isinstance(e, Enemy):
-            _render_body(e, game, screen, ox, oy)
+            e._render_body(game, screen, ox, oy)
 
 
 def _render_portals(game, screen, ox, oy):
@@ -953,221 +1197,3 @@ def _render_portals(game, screen, ox, oy):
             p1 = (x + int(math.cos(a) * (r - 4)), y + int(math.sin(a) * (r - 4)))
             p2 = (x + int(math.cos(a) * (r + 4)), y + int(math.sin(a) * (r + 4)))
             pygame.draw.line(screen, config.PORTAL_CORE, p1, p2, 1)
-
-
-def _render_telegraph(self, screen, ox, oy):
-    if self.state != WINDUP:
-        if self.state == ATTACK and self.attack == "slam":
-            pts = [(int(x) + ox, int(y) + oy) for x, y in
-                   _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
-                               config.ACOL_SLAM_ARC)]
-            pygame.draw.polygon(screen, _tele_color(0.55), pts)  # impact flash
-            pygame.draw.polygon(screen, config.TELEGRAPH_RED, pts, 3)
-        return
-    prog = self.state_t / self.windup_total if self.windup_total > 0 else 1.0
-    inten = _pulse(prog)
-    color = _tele_color(0.35 + 0.65 * inten)
-    width = 1 + int(3 * inten)
-    x = int(self.pos[0]) + ox
-    y = int(self.pos[1]) + oy
-    if self.attack == "orb":
-        r = max(4, int(30 * (1.0 - prog) + 8))
-        pygame.draw.circle(screen, _tele_color(0.18), (x, y), r)  # filled
-        pygame.draw.circle(screen, color, (x, y), r, 2)
-        end = (x + int(self.locked_dir[0] * 100), y + int(self.locked_dir[1] * 100))
-        pygame.draw.line(screen, _tele_color(0.3), (x, y), end, 1)
-    elif self.attack == "slam":
-        pts = [(int(px) + ox, int(py) + oy) for px, py in
-               _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
-                           config.ACOL_SLAM_ARC)]
-        pygame.draw.polygon(screen, _tele_color(0.30), pts)  # filled wedge
-        pygame.draw.polygon(screen, color, pts, width)       # bright rim
-    elif self.attack == "charge":
-        length = config.ACOL_CHARGE_SPEED * config.ACOL_CHARGE_TIME
-        end = (x + int(self.locked_dir[0] * length),
-               y + int(self.locked_dir[1] * length))
-        pygame.draw.line(screen, theme.dim(color, 0.4), (x, y), end, width + 2)
-        pygame.draw.line(screen, color, (x, y), end, width)
-    elif self.attack == "lunge":
-        length = config.STALK_LUNGE_SPEED * config.STALK_LUNGE_TIME
-        end = (x + int(self.locked_dir[0] * length),
-               y + int(self.locked_dir[1] * length))
-        pygame.draw.line(screen, theme.dim(color, 0.4), (x, y), end, width + 2)
-        pygame.draw.line(screen, color, (x, y), end, width)
-
-
-def _render_body(self, game, screen, ox, oy):
-    """Night City chassis (spec §4). Stalker = X-legged spider drone with
-    a toxic-green optic ring; Hexcaller = violet two-eyed bot; Acolyte =
-    heavier two-eyed bot with amber hazard trim. Spawn materialization,
-    evade ghost, windup brightening, hit flash, and status pips keep the
-    original render gates."""
-    x = int(self.pos[0]) + ox
-    y = int(self.pos[1]) + oy
-    r = int(self.radius)
-    accent = self.color
-    flash = self._flash_t > 0.0 or self.state == FLINCH
-    if self.state == SPAWN:
-        prog = self.state_t / config.ENEMY_SPAWN_TIME if config.ENEMY_SPAWN_TIME > 0 else 1.0
-        pygame.draw.circle(screen, accent, (x, y), max(2, int(r * prog)))
-        pygame.draw.circle(screen, config.PORTAL_CORE, (x, y), r + 4, 1)
-        return
-    # ground shadow + soft floor bloom in the enemy's accent color
-    pygame.draw.ellipse(screen, theme.SHADOW,
-                        (x - r, y - r + 4, 2 * r, 2 * r - 3))
-    pygame.draw.circle(screen, theme.dim(accent, 0.14), (x, y), r + 6)
-    if self.state == EVADE:
-        back = (x - int(self.evade_dir[0] * 12),
-                y - int(self.evade_dir[1] * 12))
-        pygame.draw.circle(screen, theme.scale(accent, 0.4), back, r, 1)
-    # Dark armor chassis per kind; the optics/plating carry the accent
-    # color so enemies pop without becoming flat color blobs.
-    if flash:
-        hull = (248, 250, 255)
-    else:
-        hull = theme.CHASSIS_DARK if self.KIND == "stalker" else (
-            theme.CHASSIS_VIOLET_DARK if self.KIND == "hexcaller"
-            else theme.CHASSIS_AMBER_DARK)
-        if self.state == WINDUP and self.attack != "orb":
-            hull = theme.lighten(hull, 0.25)
-
-    if self.KIND == "stalker":
-        # --- spider drone: dark metallic hull, 4 articulated X-legs ---
-        t = game.stats["time"] * 25.0 + self.eid
-        leg = (210, 216, 224) if flash else (76, 84, 94)
-        joint = theme.lighten(theme.CHASSIS_STEEL, 0.4)   # bright articulation
-        stud = theme.lighten(theme.CHASSIS_STEEL, 0.55)   # bright hull studs
-        for i in range(4):
-            a = i * math.pi / 2.0 + math.pi / 4.0 + 0.22 * math.sin(t + i)
-            dx, dy = math.cos(a), math.sin(a)
-            px, py = -dy, dx
-            k = 3.0 * math.sin(t * 1.3 + i)
-            knee = (x + dx * r * 0.8 + px * k, y + dy * r * 0.8 + py * k)
-            foot = (x + dx * (r + 7), y + dy * (r + 7))
-            pygame.draw.line(screen, leg, (x, y), knee, 2)
-            pygame.draw.line(screen, leg, knee, foot, 2)
-            if not flash:
-                pygame.draw.circle(screen, joint,
-                                   (int(knee[0]), int(knee[1])), 1)
-                pygame.draw.circle(screen, theme.TOXIC_GREEN,
-                                   (int(foot[0]), int(foot[1])), 1)
-        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
-        pygame.draw.circle(screen, hull, (x, y), r)
-        if not flash:
-            pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 1)
-            # four bright sensor studs on the hull shoulders (between legs)
-            for i in range(4):
-                a = i * math.pi / 2.0
-                pygame.draw.circle(
-                    screen, stud,
-                    (x + int(math.cos(a) * r * 0.82),
-                     y + int(math.sin(a) * r * 0.82)), 1)
-            pygame.draw.circle(screen, theme.dim(theme.TOXIC_GREEN, 0.5),
-                               (x, y), max(2, int(r * 0.62)), 2)
-            pygame.draw.circle(screen, theme.TOXIC_GREEN, (x, y),
-                               max(1, int(r * 0.34)))
-            pygame.draw.circle(screen, (222, 255, 205), (x, y), 1)
-    elif self.KIND == "hexcaller":
-        # --- violet two-eyed bot: rounded dark chassis, glowing plating ---
-        bob = int(2.0 * math.sin(game.stats["time"] * 3.0 + self.eid))
-        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
-        px_, py_ = -fy_, fx_
-        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
-        pygame.draw.circle(screen, hull, (x, y), r)
-        if not flash:
-            # shoulder pauldrons: dark armor with a bright violet rim
-            for sgn in (1, -1):
-                sx = x + px_ * sgn * r * 0.7 - fx_ * r * 0.08
-                sy = y + py_ * sgn * r * 0.7 - fy_ * r * 0.08 + bob
-                pygame.draw.circle(screen, theme.OUTLINE,
-                                   (int(sx), int(sy)), 4)
-                pygame.draw.circle(
-                    screen, theme.lighten(theme.CHASSIS_VIOLET_DARK, 0.22),
-                    (int(sx), int(sy)), 3)
-                pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.85),
-                                   (int(sx), int(sy)), 3, 1)
-            # glowing chest plate with a bright rim edge (reads as armor)
-            plate = [(x - r + 2, y - 1 + bob), (x - r + 5, y - r + 4 + bob),
-                     (x + r - 5, y - r + 4 + bob), (x + r - 2, y - 1 + bob)]
-            pygame.draw.polygon(screen, theme.dim(theme.VIOLET, 0.5), plate)
-            pygame.draw.polygon(screen, theme.dim(theme.VIOLET, 0.8), plate, 1)
-            pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.6),
-                               (x, y), r, 1)
-            # back thruster vents (opposite facing) with a bright violet glow
-            for sgn in (1, -1):
-                tx = x - fx_ * r * 0.6 + px_ * sgn * r * 0.4
-                ty = y - fy_ * r * 0.6 + py_ * sgn * r * 0.4 + bob
-                pygame.draw.circle(
-                    screen, theme.mix(theme.CHASSIS_VIOLET_DARK, (0, 0, 0), 0.3),
-                    (int(tx), int(ty)), 3)
-                pygame.draw.circle(screen, theme.VIOLET, (int(tx), int(ty)), 1)
-                theme.glow(screen, (int(tx), int(ty)), 1, theme.VIOLET,
-                           rings=1, step=2)
-            for sgn in (1, -1):
-                ex = x + fx_ * r * 0.42 + px_ * sgn * r * 0.40
-                ey = y + fy_ * r * 0.42 + py_ * sgn * r * 0.40 + bob
-                pygame.draw.circle(screen, theme.dim(theme.VIOLET, 0.55),
-                                   (int(ex), int(ey)), 3)
-                pygame.draw.circle(screen, theme.VIOLET, (int(ex), int(ey)), 2)
-                pygame.draw.circle(screen, (242, 232, 255),
-                                   (int(ex), int(ey)), 1)
-    else:
-        # --- heavy bot: bulkier chassis, amber hazard trim, two eyes ---
-        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
-        px_, py_ = -fy_, fx_
-        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 2)
-        pygame.draw.circle(screen, hull, (x, y), r)
-        if not flash:
-            # front chest armor cap on the facing side: a clearly brighter
-            # plate with a lit inner edge, giving the heavy bot bulk + a
-            # readable direction (silhouette stays circular = hitbox-honest)
-            base_a = math.atan2(fy_, fx_)
-            half = math.radians(58)
-            cap = [(x + math.cos(base_a - half + 2 * half * i / 8.0) * (r - 1),
-                    y + math.sin(base_a - half + 2 * half * i / 8.0) * (r - 1))
-                   for i in range(9)]
-            pygame.draw.polygon(screen, theme.lighten(hull, 0.42), cap)
-            pygame.draw.line(screen, theme.lighten(hull, 0.62),
-                             cap[0], cap[8], 1)
-            # back exhaust pipes at the rim with a bright orange glow
-            for sgn in (1, -1):
-                ex = x - fx_ * r * 0.78 + px_ * sgn * r * 0.34
-                ey = y - fy_ * r * 0.78 + py_ * sgn * r * 0.34
-                pygame.draw.circle(screen, (26, 24, 22), (int(ex), int(ey)), 3)
-                pygame.draw.circle(screen, theme.dim(theme.ORANGE, 0.9),
-                                   (int(ex), int(ey)), 2, 1)
-                pygame.draw.circle(screen, theme.ORANGE, (int(ex), int(ey)), 1)
-                theme.glow(screen, (int(ex), int(ey)), 2, theme.ORANGE,
-                           rings=2, step=2)
-            pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 2)
-            # shoulder slam-armor blocks: cool steel plate (contrast against
-            # the warm hull), gold top edge, bright hazard chevrons
-            for sgn in (1, -1):
-                plx = x + sgn * (r - 3)
-                ply = y - r + 5
-                pygame.draw.rect(screen, (52, 56, 62),
-                                 (plx - 4, ply - 3, 9, 8))
-                pygame.draw.rect(screen, theme.OUTLINE,
-                                 (plx - 4, ply - 3, 9, 8), 1)
-                pygame.draw.line(screen, theme.GOLD_BRIGHT,
-                                 (plx - 3, ply - 2), (plx + 4, ply - 2), 2)
-                pygame.draw.line(screen, theme.ORANGE,
-                                 (plx - 2, ply + 3), (plx, ply), 1)
-                pygame.draw.line(screen, theme.ORANGE,
-                                 (plx, ply), (plx + 2, ply + 3), 1)
-            pygame.draw.line(screen, theme.dim(theme.ORANGE, 0.85),
-                             (x - r + 3, y + int(r * 0.42)),
-                             (x + r - 3, y + int(r * 0.42)), 2)
-            for sgn in (1, -1):  # two amber optic eyes
-                ex = x + fx_ * r * 0.4 + px_ * sgn * r * 0.36
-                ey = y + fy_ * r * 0.4 + py_ * sgn * r * 0.36
-                pygame.draw.circle(screen, theme.dim(theme.ORANGE, 0.45),
-                                   (int(ex), int(ey)), 3)
-                pygame.draw.circle(screen, theme.ORANGE, (int(ex), int(ey)), 2)
-                pygame.draw.circle(screen, (255, 232, 190),
-                                   (int(ex), int(ey)), 1)
-    # status pips
-    if self.statuses.get("burn") is not None:
-        pygame.draw.circle(screen, (255, 122, 42), (x, y - r - 6), 2)
-    if self.statuses.get("sunder", 0.0) > 0.0:
-        pygame.draw.circle(screen, theme.VIOLET, (x + 7, y - r - 6), 2)
