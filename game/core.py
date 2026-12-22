@@ -295,16 +295,19 @@ class Game:
                     self.running = False  # quit from pause (§2)
                 elif event.key == pygame.K_m:
                     audio.toggle_drone()
-                elif event.key in (pygame.K_LSHIFT, pygame.K_RSHIFT):
-                    self.input.dodge = True
-                elif event.key == pygame.K_SPACE:
-                    self.input.ability = True
-                elif event.key == pygame.K_1:
-                    self.input.switch_to = 0
-                elif event.key == pygame.K_2:
-                    self.input.switch_to = 1
-                elif event.key == pygame.K_3:
-                    self.input.switch_to = 2
+                elif self.state is State.PLAY:
+                    # Gameplay edges latch only in PLAY: an edge posted
+                    # in PAUSE/END would otherwise fire on resume.
+                    if event.key in (pygame.K_LSHIFT, pygame.K_RSHIFT):
+                        self.input.dodge = True
+                    elif event.key == pygame.K_SPACE:
+                        self.input.ability = True
+                    elif event.key == pygame.K_1:
+                        self.input.switch_to = 0
+                    elif event.key == pygame.K_2:
+                        self.input.switch_to = 1
+                    elif event.key == pygame.K_3:
+                        self.input.switch_to = 2
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
                     if (self.state is State.PAUSE
@@ -313,12 +316,17 @@ class Game:
                         audio.set_volume(ui.volume_from_x(event.pos[0]))
                     elif self.state is State.PLAY:
                         self.input.light = True
-                elif event.button == 3:
-                    self.input.heavy = True
-                elif event.button == 4:  # wheel up: previous weapon (§2)
-                    self.input.switch_to = (self.player.weapon_index - 1) % 3
-                elif event.button == 5:  # wheel down: next weapon
-                    self.input.switch_to = (self.player.weapon_index + 1) % 3
+                elif self.state is State.PLAY:
+                    # RMB heavy and wheel-switch edges: PLAY-only, same
+                    # reasoning as the keyboard edges above.
+                    if event.button == 3:
+                        self.input.heavy = True
+                    elif event.button == 4:  # wheel up: previous weapon (§2)
+                        self.input.switch_to = (
+                            self.player.weapon_index - 1) % len(config.WEAPONS)
+                    elif event.button == 5:  # wheel down: next weapon
+                        self.input.switch_to = (
+                            self.player.weapon_index + 1) % len(config.WEAPONS)
             elif event.type == pygame.MOUSEMOTION:
                 if self._volume_drag and event.buttons[0]:
                     audio.set_volume(ui.volume_from_x(event.pos[0]))
