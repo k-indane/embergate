@@ -88,7 +88,7 @@ def test_rune_pick_then_door_opens():
     rune = next(pk for pk in g.pickups if isinstance(pk, Rune))
     g.player.pos = rune.pos  # walk over it
     g.step()
-    assert g.runes[rune.key] is True
+    assert g.runes[rune.key] == 1  # stacking levels: first pick = 1
     assert not g.arena.doors[0].open
     step_until(g, lambda g: g.arena.doors[0].open,
                max_ticks=120)  # 1.2 s delay

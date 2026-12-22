@@ -68,7 +68,9 @@ def pick_rune(game, rune):
     the door sequence through the wave director."""
     rune.picked = True
     rune.state_t = 0.0
-    game.runes[rune.key] = True
+    # Stacking (plan §1): the same rune levels up, capped at 3.
+    game.runes[rune.key] = min(config.RUNE_STACK_CAP,
+                               int(game.runes.get(rune.key, 0) or 0) + 1)
     for pk in game.pickups:
         if isinstance(pk, Rune) and pk is not rune and not pk.picked:
             pk.fading = True

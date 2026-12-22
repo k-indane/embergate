@@ -59,21 +59,36 @@ class Player:
             return float(fallback)
         return float(getattr(s, key, fallback))
 
+    def _rune_level(self, key: str) -> int:
+        """Rune stack level 0-3 (plan §1); a legacy True counts as 1."""
+        if self.game is None:
+            return 0
+        return max(0, min(config.RUNE_STACK_CAP,
+                          int(self.game.runes.get(key, 0) or 0)))
+
     def _rune(self, key: str) -> bool:
-        return bool(self.game is not None and self.game.runes.get(key, False))
+        return self._rune_level(key) > 0
 
     def _max_speed(self) -> float:
-        mult = config.RUNE_HASTE_MOVE_MULT if self._rune("haste") else 1.0
+        lvl = self._rune_level("haste")
+        mult = 1.0 + (config.RUNE_HASTE_MOVE_MULT - 1.0) * lvl
         return config.PLAYER_MAX_SPEED * mult * self._setting(
             "player_speed_mult", 1.0)
 
     def _dodge_speed(self) -> float:
-        mult = config.RUNE_HASTE_DODGE_MULT if self._rune("haste") else 1.0
+        lvl = self._rune_level("haste")
+        mult = 1.0 + (config.RUNE_HASTE_DODGE_MULT - 1.0) * lvl
         return config.DODGE_SPEED * mult
 
     def dodge_cooldown(self) -> float:
-        base = (config.DODGE_COOLDOWN_TIMING_RUNE if self._rune("timing")
-                else config.DODGE_COOLDOWN)
+        lvl = self._rune_level("timing")
+        if lvl <= 0:
+            base = config.DODGE_COOLDOWN
+        else:
+            # Level 1 is the demo timing rune; each further level cuts
+            # another step off the cooldown.
+            base = config.DODGE_COOLDOWN_TIMING_RUNE \
+                - (lvl - 1) * config.RUNE_TIMING_STEP
         return base * self._setting("dodge_cd_mult", 1.0)
 
     def update(self, dt: float, move_input: Vec2, mouse_pos: Vec2,

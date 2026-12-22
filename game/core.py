@@ -13,6 +13,7 @@ from enum import Enum
 import pygame
 
 from . import audio, config, settings as settings_mod, theme
+from .dungeon import OPP, generate_dungeon
 from .entities.enemies import (render as render_enemies, update_enemies,
                                update_portals)
 from .entities.pickups import drop_coins
@@ -24,6 +25,7 @@ from .mathx import Vec2
 from .systems import combat, ui
 from .systems.atmosphere import Atmosphere
 from .systems.camera import Shake
+from .systems.encounters import boss_plan, room_plan
 from .systems.fx import FX
 from .systems.scene import Scene, spec_from_config
 from .systems.waves import WaveDirector
@@ -65,7 +67,8 @@ class InputState:
 class Game:
     def __init__(self, headless: bool = False, seed: int | None = None,
                  auto_waves: bool = True, show_menu: bool = False,
-                 settings: settings_mod.RunSettings | None = None):
+                 settings: settings_mod.RunSettings | None = None,
+                 run_number: int = 0):
         if headless:
             os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
             os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -79,7 +82,12 @@ class Game:
         )
         pygame.display.set_caption(config.TITLE)
         self.clock = pygame.time.Clock()
-        seed_val = config.SEED if seed is None else seed
+        # run_number advances the seed per restart so consecutive runs
+        # generate different dungeons while EMBERGATE_SEED stays the
+        # deterministic base (run 0 reproduces the seed exactly).
+        base_seed = config.SEED if seed is None else seed
+        seed_val = int(base_seed) + int(run_number)
+        self.run_seed = seed_val
         self.rng = random.Random(seed_val)
         # Run settings: the menu edits `pending_settings` (a snapshot of the
         # session instance CURRENT, or an injected object); _menu_confirm
@@ -92,12 +100,19 @@ class Game:
             self.pending_settings.snapshot())
         self.room_index = 0
         # Room: one RoomSpec drives both the baked scene and the arena
-        # (doors, obstacles, play rect). M4 swaps spec_from_config for the
-        # dungeon generator; the spec interface is already procedural.
+        # (doors, obstacles, play rect). Without start_run() the game
+        # stays on the frozen demo room; a run swaps in dungeon specs.
+        self.dungeon = None
+        self.rooms_cleared = 0
         spec = spec_from_config(seed_val)
         self.arena = Arena(spec)
         self.scene = Scene(spec)
         self.scene.bake()
+        # Room-transition fade state ("out" -> load -> "in" -> done).
+        self.transition_phase: str | None = None
+        self.transition_t = 0.0
+        self._next_room: tuple | None = None
+        self._auto_waves = auto_waves
         self.atmos = Atmosphere()
         self.player = Player(game=self)
         self.input = InputState()
@@ -122,7 +137,7 @@ class Game:
         self.enemies: list = []
         self.projectiles: list = []
         self.pickups: list = []
-        self.runes = {"edge": False, "haste": False, "timing": False}
+        self.runes: dict = {"edge": 0, "haste": 0, "timing": 0}
         self.stats = {
             "kills": 0,
             "perfect_dodges": 0,
@@ -159,6 +174,143 @@ class Game:
             drop_coins(self, enemy.pos, count, value)
 
     @property
+    def boss_enemy(self):
+        """The living Warden for the HUD boss bar (None otherwise)."""
+        for e in self.enemies:
+            if getattr(e, "boss", False) and e.alive:
+                return e
+        return None
+
+    # --- Run flow: dungeon, rooms, transitions (plan §2) -------------------
+
+    def start_run(self, seed: int | None = None,
+                  settings: settings_mod.RunSettings | None = None) -> None:
+        """Begin a full dungeon run: generate the room graph from
+        (seed, settings), reset run state, load room 0."""
+        if seed is not None:
+            self.run_seed = int(seed)
+        if settings is not None:
+            self.settings = settings_mod.clamp_all(settings.snapshot())
+        self.dungeon = generate_dungeon(self.run_seed, self.settings)
+        self.rooms_cleared = 0
+        self.transition_phase = None
+        self.transition_t = 0.0
+        self._next_room = None
+        self.runes = {"edge": 0, "haste": 0, "timing": 0}
+        self.stats = {
+            "kills": 0,
+            "perfect_dodges": 0,
+            "hits_taken": 0,
+            "dodges": 0,
+            "ricochets": 0,
+            "coins": 0,
+            "time": 0.0,
+            "weapons_used": set(),
+            "kills_by_weapon": {w.name: 0 for w in config.WEAPONS},
+        }
+        self.player.hp = float(self.settings.player_hp)
+        self._load_room(0, entry_side=None)
+        self.state = State.PLAY
+
+    def _room_plan(self, index):
+        """(wave plan, is_boss) for one dungeon room. The plan rng is a
+        dedicated (run seed, index)-derived stream — never game.rng."""
+        if self.dungeon is None:
+            return None, False
+        node = self.dungeon.node(index)
+        spec = node.spec
+        rng = random.Random(self.run_seed ^ (0x9E3779B1 * (index + 1)))
+        if index == self.dungeon.end:
+            return boss_plan(self.settings, spec.spawn_points, rng), True
+        return room_plan(self.settings, index, spec.spawn_points, rng), \
+            False
+
+    def _load_room(self, index: int, entry_side: str | None = None) -> None:
+        """Build arena/scene/director for one room and reposition the
+        player. The player instance survives (run progress: hp, runes,
+        weapon); per-room entity state resets. `entry_side` is the wall
+        side the player re-enters through."""
+        self.room_index = index
+        if self.dungeon is not None:
+            spec = self.dungeon.node(index).spec
+        else:
+            spec = spec_from_config(self.run_seed)
+        self.arena = Arena(spec)
+        self.scene = Scene(spec)
+        self.scene.bake()
+        self.enemies = []
+        self.portals = []
+        self.projectiles = []
+        self.pickups = []
+        self.zones = []
+        p = self.player
+        p.vel = (0.0, 0.0)
+        p.kb = (0.0, 0.0)
+        p.dodging = False
+        p.dodge_t = 0.0
+        p.dodge_cd = 0.0
+        p.lunge_vel = None
+        spot = None
+        if entry_side is not None:
+            door = next((d for d in self.arena.doors
+                         if d.side == entry_side), None)
+            if door is not None:
+                l, t, r, b = spec.play
+                inset = 56.0
+                if entry_side == "left":
+                    spot = (l + inset, door.center)
+                elif entry_side == "right":
+                    spot = (r - inset, door.center)
+                elif entry_side == "top":
+                    spot = (door.center, t + inset)
+                else:
+                    spot = (door.center, b - inset)
+        if spot is None:
+            spot = self.arena.center
+        p.pos = self.arena.resolve(spot, p.radius)
+        plan, boss = self._room_plan(index)
+        self.waves = WaveDirector(
+            self, enabled=self._auto_waves, plan=plan, boss_room=boss,
+            room_count=(len(self.dungeon.nodes)
+                        if self.dungeon is not None else 1))
+
+    def begin_room_transition(self, door) -> None:
+        """Walk-through on a non-final room: fade out, load the next
+        room, fade in. The player re-enters on the opposite side of the
+        door they left through (matching wall gap, plan §2)."""
+        if self.transition_phase is not None or self.dungeon is None:
+            return
+        next_index = self.dungeon.node(self.room_index).neighbors.get(
+            door.side)
+        if next_index is None:
+            return  # no neighbour on this side: stay put (defensive)
+        self.rooms_cleared = self.room_index + 1
+        self._next_room = (next_index, OPP[door.side])
+        self.transition_phase = "out"
+        self.transition_t = config.ROOM_FADE_TIME
+        audio.play("door")
+
+    def _tick_transition(self) -> None:
+        """Fade timer: no entity sim while fading; fx/camera continue."""
+        self.transition_t -= config.STEP
+        self.fx.update(config.STEP)
+        self.camera.update(config.STEP)
+        if self.transition_t <= 0.0:
+            if self.transition_phase == "out":
+                if self._next_room is None:
+                    self.transition_phase = None
+                    return
+                index, side = self._next_room
+                self._next_room = None
+                self._load_room(index, entry_side=side)
+                self.transition_phase = "in"
+                self.transition_t = config.ROOM_FADE_TIME
+            else:
+                self.transition_phase = None
+        self.input.clear_edges()
+        self.ticks += 1
+
+    @property
     def timescale(self) -> float:
         return config.SLOWMO_TIMESCALE if self.slowmo_t > 0.0 else 1.0
 
@@ -166,6 +318,10 @@ class Game:
 
     def step(self) -> None:
         """One fixed logic tick (STEP seconds of real time)."""
+        if self.transition_phase is not None:
+            # Room-transition fade: entity sim is paused entirely.
+            self._tick_transition()
+            return
         self._consume_input()
         if self.slowmo_t > 0.0:
             self.slowmo_t = max(0.0, self.slowmo_t - config.STEP)
@@ -283,6 +439,8 @@ class Game:
                 ui.draw_pause(self, s)
             if self.waves.end_fade_t > 0.0:
                 ui.draw_end_fade(self, s)
+            if self.transition_phase is not None:
+                ui.draw_transition(self, s)
 
     # --- Run loop ---
 
@@ -466,4 +624,4 @@ class Game:
                     getattr(self.settings, name))
         self.player.hp = float(self.settings.player_hp)
         self.player.weapon_index = self.menu_sel
-        self.state = State.PLAY
+        self.start_run()

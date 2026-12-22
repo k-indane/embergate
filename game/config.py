@@ -152,11 +152,19 @@ DOOR_SLIDE_TIME = 0.6         # builder choice: the doc pins the delay, not the 
 DOOR_SHAKE = (3.0, 0.6)
 DOOR_MOTE_INTERVAL = 1.0      # light spill: 1 mote per second (§8.3)
 END_FADE_TIME = 0.6
+ROOM_FADE_TIME = 0.35         # room transition fade (one direction)
 GRADE_S_TIME = 210.0
 GRADE_S_HITS = 2
 GRADE_A_TIME = 300.0
 GRADE_A_HITS = 5
 GRADE_B_TIME = 420.0
+# Full-run grading scales with run length (plan §3): per-room budgets.
+GRADE_S_ROOM_TIME = 45.0
+GRADE_A_ROOM_TIME = 65.0
+GRADE_B_ROOM_TIME = 95.0
+# Rune cache: one pick per room; the same rune stacks (plan §1).
+RUNE_STACK_CAP = 3
+RUNE_TIMING_STEP = 0.04       # extra dodge-CD cut per timing level past 1
 HP_BAR_POS = (24.0, 664.0)    # §9
 HP_BAR_SIZE = (220.0, 16.0)
 HP_BAR_COLOR = (240, 58, 58)  # #F03A3A glowing crimson

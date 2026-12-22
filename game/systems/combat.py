@@ -59,8 +59,11 @@ def hit_enemy(game, target, damage, kb_dir, knockback=0.0, effects=(),
         riposted = True
     if target.statuses.get("sunder", 0.0) > 0.0:
         mult *= config.SUNDER_MULT
-    if game.runes.get("edge", False):
-        mult *= config.RUNE_EDGE_MULT
+    # Edge rune stacks (plan §1): each level adds its share of the bonus.
+    edge_lvl = min(config.RUNE_STACK_CAP,
+                   int(game.runes.get("edge", 0) or 0))
+    if edge_lvl > 0:
+        mult *= 1.0 + (config.RUNE_EDGE_MULT - 1.0) * edge_lvl
     dmg = damage * mult * _player_damage_mult(game)
     target.hp -= dmg
     if knockback > 0.0 and vlength(kb_dir) > 0.0:

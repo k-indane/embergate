@@ -32,9 +32,24 @@ RUNE_KEYS = ("edge", "haste", "timing")
 
 
 class WaveDirector:
-    def __init__(self, game, enabled=True):
+    """Room director. Two modes:
+
+    - demo (``plan=None``): the frozen trial room — three scripted waves
+      from config.WAVES, tranche B on wave 3, walk-through ends the run.
+    - generated (``plan`` given): one room of a dungeon run — waves come
+      from the encounter plan (docs/PLAN_FULL_GAME.md §3), the final
+      wave opens the Ember Cache, and walking through an open door hands
+      the run to the Game's room transition. The boss room's walk-through
+      ends the run in victory instead.
+    """
+
+    def __init__(self, game, enabled=True, plan=None, boss_room=False,
+                 room_count=1):
         self.game = game
         self.enabled = enabled
+        self.plan = plan
+        self.boss_room = boss_room
+        self.room_count = room_count
         self.phase = PHASE_IDLE
         self.wave = 0            # 1-based; tranche B keeps 3
         self.batch = "a"         # "a" = main wave, "b" = tranche B
@@ -54,6 +69,12 @@ class WaveDirector:
         self.end_fade_t = 0.0
         self.victory = False
         self.ended = False
+
+    def _wave_count(self):
+        return 3 if self.plan is None else len(self.plan)
+
+    def _is_final_wave(self):
+        return self.wave >= self._wave_count()
 
     def update(self, dt):
         if not self.enabled:
@@ -77,9 +98,17 @@ class WaveDirector:
             self.end_fade_t = config.END_FADE_TIME
             return
         p = g.player
-        if g.arena.door_through(p.pos):
-            self.victory = True
-            self.end_fade_t = config.END_FADE_TIME
+        door = g.arena.door_through(p.pos)
+        if door is not None:
+            if self.plan is None or self.boss_room:
+                if self.boss_room and self.plan is not None:
+                    # Boss room cleared: the run is complete.
+                    g.rooms_cleared = g.room_index + 1
+                self.victory = True
+                self.end_fade_t = config.END_FADE_TIME
+            else:
+                # Generated room: hand the run to the room transition.
+                g.begin_room_transition(door)
             return
 
         ph = self.phase
@@ -90,18 +119,20 @@ class WaveDirector:
             if self.next_order >= len(self.orders):
                 self.phase = PHASE_CLEARING
         elif ph == PHASE_CLEARING:
-            if self.wave == 3 and not self.tranche_b_started:
+            if (self.plan is None and self.wave == 3
+                    and not self.tranche_b_started):
                 self._tick_tranche_b(now)
                 return
             if self._wipe_complete():
-                if self.wave == 3:
-                    self._wave3_clear()
+                if self._is_final_wave():
+                    self._room_clear()
                 else:
                     self._drop_heart()
                     audio.play("wave_clear")
                     self.phase = PHASE_BREATHER
                     self.breather_t = config.BREATHER_TIME
-                    self.banner_text = f"WAVE {self.wave + 1} / 3"
+                    self.banner_text = (f"WAVE {self.wave + 1} / "
+                                        f"{self._wave_count()}")
                     self.banner_t = config.BANNER_TIME
         elif ph == PHASE_BREATHER:
             self.breather_t -= dt
@@ -116,11 +147,14 @@ class WaveDirector:
         self.wave = n
         self.batch = "a"
         self.phase = PHASE_SPAWNING
-        self.orders = list(config.WAVES[n - 1])
+        if self.plan is None:
+            self.orders = list(config.WAVES[n - 1])
+        else:
+            self.orders = list(self.plan[n - 1])
         self.next_order = 0
         self.wave_start = g.stats["time"]
         if n == 1:
-            self.banner_text = "WAVE 1 / 3"
+            self.banner_text = f"WAVE 1 / {self._wave_count()}"
             self.banner_t = config.BANNER_TIME
 
     def _tick_spawning(self, now):
@@ -132,8 +166,10 @@ class WaveDirector:
                 break
             if alive >= config.SOFT_CAP_ALIVE:
                 break  # soft cap: pending spawns wait (§7.2)
-            tag = "3a" if (self.wave == 3 and self.batch == "a") else None
-            queue_spawn(g, o.kind, o.point, 0.0, tag=tag)
+            tag = "3a" if (self.plan is None and self.wave == 3
+                           and self.batch == "a") else None
+            queue_spawn(g, o.kind, o.point, 0.0, tag=tag,
+                        elite=getattr(o, "elite", False))
             self.next_order += 1
 
     def _tick_tranche_b(self, now):
@@ -187,7 +223,9 @@ class WaveDirector:
             spot = (cx + math.cos(ang) * 90.0, cy + math.sin(ang) * 90.0)
             g.pickups.append(Rune(g.arena.resolve(spot, 8.0), key))
 
-    def _wave3_clear(self):
+    def _room_clear(self):
+        """Final wave of a room cleared: coin burst, then the Ember
+        Cache (demo called this the wave-3 clear)."""
         g = self.game
         audio.play("wave_clear")
         # Coin burst: every remaining drop collects (§7.3).

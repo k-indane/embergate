@@ -91,6 +91,69 @@ def grade(stats):
     return "C"
 
 
+def grade_run(stats, rooms):
+    """S/A/B/C for a full dungeon run: the per-room budgets scale the
+    demo thresholds with run length (plan §3)."""
+    t = stats["time"]
+    hits = stats["hits_taken"]
+    rooms = max(1, rooms)
+    if t <= config.GRADE_S_ROOM_TIME * rooms and hits <= config.GRADE_S_HITS:
+        return "S"
+    if t <= config.GRADE_A_ROOM_TIME * rooms:
+        return "A"
+    if t <= config.GRADE_B_ROOM_TIME * rooms:
+        return "B"
+    return "C"
+
+
+def draw_transition(game, s):
+    """Room-transition fade: black out, swap rooms, black in."""
+    global _FADE_OVERLAY
+    if _FADE_OVERLAY is None:
+        _FADE_OVERLAY = pygame.Surface(
+            (config.WINDOW_WIDTH, config.WINDOW_HEIGHT), pygame.SRCALPHA)
+    total = config.ROOM_FADE_TIME
+    if game.transition_phase == "out":
+        k = 1.0 - max(0.0, game.transition_t) / total
+    else:
+        k = max(0.0, game.transition_t) / total
+    _FADE_OVERLAY.fill((8, 10, 14, int(255 * min(1.0, max(0.0, k)))))
+    s.blit(_FADE_OVERLAY, (0, 0))
+
+
+def _draw_run_hud(game, s):
+    """Room counter + Warden boss bar (dungeon runs only)."""
+    if game.dungeon is None:
+        return
+    w = config.WINDOW_WIDTH
+    total = len(game.dungeon.nodes)
+    if game.room_index == game.dungeon.end:
+        label = "FINAL ROOM"
+    else:
+        label = f"ROOM {game.room_index + 1}/{total}"
+    surf = theme.neon_text("industrial", 22, label, theme.ICE_WHITE,
+                           glow=theme.NEON_CYAN)
+    s.blit(surf, (w // 2 - surf.get_width() // 2, 8))
+    boss = game.boss_enemy
+    if boss is not None:
+        bw, bh = 420, 14
+        bx = w // 2 - bw // 2
+        by = 42
+        frac = max(0.0, min(1.0, boss.hp / max(1e-6, boss.max_hp)))
+        fill = (config.WARDEN_ENRAGE_COLOR
+                if getattr(boss, "enraged", False)
+                else config.WARDEN_COLOR)
+        pygame.draw.rect(s, (30, 14, 12), (bx, by, bw, bh))
+        fw = int(bw * frac)
+        pygame.draw.rect(s, fill, (bx, by, fw, bh))
+        pygame.draw.rect(s, theme.lighten(fill, 0.35), (bx, by, fw, 2))
+        pygame.draw.rect(s, theme.STEEL_EDGE,
+                         (bx - 2, by - 2, bw + 4, bh + 4), 1)
+        name = theme.font("industrial", 15).render(
+            "THE WARDEN", True, (255, 214, 186))
+        s.blit(name, (bx, by + bh + 5))
+
+
 def _clock(t):
     t = int(t)
     return f"{t // 60:02d}:{t % 60:02d}"
@@ -204,6 +267,7 @@ def draw_hud(game, s):
     surf = theme.neon_text("digital", 26, t, theme.ICE_WHITE,
                            glow=theme.NEON_CYAN)
     s.blit(surf, (w - 20 - surf.get_width(), 6))
+    _draw_run_hud(game, s)
 
     # --- bottom-left: crimson HP in its bezel + cyan dash orb ---
     bx, by = config.HP_BAR_POS
@@ -701,22 +765,33 @@ def draw_end_screen(game, s):
                      (24, config.WINDOW_HEIGHT - 74, w - 48, 2))
     st = game.stats
     victory = game.waves.victory
-    title = "TRIAL COMPLETE" if victory else "TRIAL FAILED"
+    if game.dungeon is not None:
+        rooms_total = len(game.dungeon.nodes)
+        title = "RUN COMPLETE" if victory else "RUN FAILED"
+        grade_letter = grade_run(st, rooms_total)
+        rooms_line = f"Rooms cleared  {game.rooms_cleared}/{rooms_total}"
+    else:
+        title = "TRIAL COMPLETE" if victory else "TRIAL FAILED"
+        grade_letter = grade(st)
+        rooms_line = None
     _center_neon(s, title, "industrial", 56,
                  config.NUM_GOLD if victory else config.NUM_RED,
                  theme.AMBER if victory else (190, 50, 44), 104)
-    g = grade(st)
-    surf = theme.neon_text("industrial", 72, f"Grade {g}", GRADE_COLORS[g],
-                           glow=GRADE_COLORS[g])
+    surf = theme.neon_text("industrial", 72, f"Grade {grade_letter}",
+                           GRADE_COLORS[grade_letter],
+                           glow=GRADE_COLORS[grade_letter])
     s.blit(surf, (w // 2 - surf.get_width() // 2, 186))
-    lines = [
+    lines = []
+    if rooms_line is not None:
+        lines.append(rooms_line)
+    lines.extend([
         f"Time  {_clock(st['time'])}",
         f"Kills  {st['kills']}" + _weapon_breakdown(game),
         f"Coins  {st['coins']}",
         f"Perfect dodges  {st['perfect_dodges']}",
         f"Hits taken  {st['hits_taken']}",
         f"Weapons used  {_weapons_used(game)}",
-    ]
+    ])
     y = 306
     for line in lines:
         _center_text(s, line, 26, (214, 222, 232), y)
