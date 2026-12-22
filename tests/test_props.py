@@ -40,10 +40,11 @@ def test_road_scenes_respect_keepouts():
     for seed in (7, 9, 13, 21):
         spec = spec_from_config(seed)
         l, t, r, b = spec.play
-        dy0, dy1 = spec.door[1], spec.door[2]
+        door = spec.doors[0]
+        dy0, dy1 = door.gap0, door.gap1
         for p in _road(seed):
             assert l <= p.x <= r and t <= p.y <= b, (seed, p.kind, p.x, p.y)
-            for px, py, pr in spec.pillars:
+            for px, py, pr in spec.obstacle_circles:
                 assert math.hypot(p.x - px, p.y - py) >= pr, (seed, p.kind)
             assert not (p.x > r - 120 and dy0 - 44 <= p.y <= dy1 + 44), \
                 (seed, p.kind, p.x, p.y)

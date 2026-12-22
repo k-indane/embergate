@@ -25,48 +25,154 @@ import random
 import pygame
 
 from .. import config, theme
+from ..world import Door
 from .props import draw_props, generate_props, generate_road_scenes
 
 # Band placement constants (window 1280x720, wall 40)
-_DOOR_CLEAR = (296, 424)  # right-band keep-out around the exit gate
+_CORNER = 44  # corner module size; dressing keeps clear of it
 
 
 class RoomSpec:
-    """One room's static geometry, ready for a procedural generator."""
+    """One room's static geometry — the procedural generator's output.
 
-    def __init__(self, width, height, play, wall, door, pillars, seed,
-                 sector="SEC-04"):
+    All coordinates are absolute window px. `width`/`height` are the
+    room's outer dimensions (wall bands included); the room is centred
+    in the window, so a smaller room leaves night-coloured margins.
+    `play` is the walkable rect, `doors` a list of world.Door (any
+    side), `obstacle_circles`/`obstacle_rects` the collision cover,
+    `theme` picks the palette/dressing kit, `spawn_points` the procedural
+    enemy spawn sites.
+    """
+
+    def __init__(self, width, height, play, wall, doors, obstacle_circles,
+                 obstacle_rects, seed, sector="SEC-04", theme="street",
+                 spawn_points=(), deco_density=1.0):
         self.width = width
         self.height = height
         self.play = play          # (left, top, right, bottom) walkable
         self.wall = wall          # perimeter band thickness
-        self.door = door          # ("right", y0, y1)
-        self.pillars = pillars    # ((x, y, radius), ...)
+        self.doors = doors        # [world.Door, ...]
+        self.obstacle_circles = obstacle_circles   # ((x, y, r), ...)
+        self.obstacle_rects = obstacle_rects       # ((x0,y0,x1,y1), ...)
         self.seed = seed
         self.sector = sector
+        self.theme = theme
+        self.spawn_points = spawn_points
+        self.deco_density = deco_density  # scales floor dressing counts
+
+    @property
+    def origin(self):
+        """Top-left of the room's outer rect (centred in the window).
+        Integers: the kit functions range over band coordinates."""
+        return ((config.WINDOW_WIDTH - self.width) // 2,
+                (config.WINDOW_HEIGHT - self.height) // 2)
 
 
 def spec_from_config(seed):
+    """The demo room as a RoomSpec: full-window SEC-04 street, right
+    door, the four config pillars. Kept as the engine-isolated default
+    for tests and tools; the dungeon generator emits the same shape."""
     return RoomSpec(
         width=config.WINDOW_WIDTH,
         height=config.WINDOW_HEIGHT,
         play=(config.PLAY_LEFT, config.PLAY_TOP,
               config.PLAY_RIGHT, config.PLAY_BOTTOM),
         wall=config.WALL_THICKNESS,
-        door=("right", config.DOOR_Y0, config.DOOR_Y1),
-        pillars=tuple((x, y, config.PILLAR_RADIUS) for x, y in config.PILLARS),
+        doors=[Door("right", config.DOOR_Y0, config.DOOR_Y1)],
+        obstacle_circles=tuple(
+            (x, y, config.PILLAR_RADIUS) for x, y in config.PILLARS),
+        obstacle_rects=(),
         seed=seed,
         sector="SEC-04",
+        theme="street",
+        spawn_points=tuple(config.SPAWN_POINTS),
     )
+
+
+# --- Theme palettes (per-room identity) -------------------------------------
+# A theme tints the floor/walls, picks the neon/dressing colours and sign
+# text, and weights the wall-dressing item mix. Pure presentation.
+
+class ThemePalette:
+    def __init__(self, name, floor_base, floor_tones, wall_h, wall_v,
+                 neon, awning, signs, stencil, dressing):
+        self.name = name
+        self.floor_base = floor_base
+        self.floor_tones = floor_tones
+        self.wall_h = wall_h
+        self.wall_v = wall_v
+        self.neon = neon            # (primary, secondary, tertiary)
+        self.awning = awning        # (ca, cb)
+        self.signs = signs          # CJK sign strings
+        self.stencil = stencil      # sector stencil prefix
+        self.dressing = dressing    # item -> weight overrides
+
+    def tint(self, color, k):
+        """Blend a kit colour toward this theme's floor base."""
+        return theme.mix(color, self.floor_base, k)
+
+
+_THEMES = {
+    "street": ThemePalette(
+        "street", (19, 24, 30),
+        ((19, 24, 30), (29, 36, 44), (24, 30, 37)),
+        (18, 21, 27), (16, 19, 24),
+        (theme.NEON_PINK, theme.NEON_CYAN, theme.VIOLET),
+        ((140, 52, 44), (92, 36, 32)),
+        ("ホテル", "バー", "ラーメン", "空きPOD", "出口", "市場"),
+        "SEC",
+        {},
+    ),
+    "market": ThemePalette(
+        "market", (34, 26, 20),
+        ((34, 26, 20), (48, 38, 28), (40, 32, 24)),
+        (26, 20, 16), (22, 18, 14),
+        (theme.NEON_PINK, theme.GOLD_BRIGHT, theme.ORANGE),
+        ((168, 108, 40), (120, 62, 34)),
+        ("市場", "茶屋", "屋台", "祭", "出前", "拉麺"),
+        "MKT",
+        {"stall": 3.0, "kiosk": 2.0, "cafe": 1.5, "sign": 1.5},
+    ),
+    "transit": ThemePalette(
+        "transit", (17, 22, 30),
+        ((17, 22, 30), (26, 34, 46), (22, 28, 38)),
+        (16, 20, 28), (14, 18, 25),
+        (theme.NEON_CYAN, theme.VIOLET, theme.ICE_WHITE),
+        ((52, 84, 128), (36, 56, 92)),
+        ("駅", "のりば", "地下鉄", "出口", "切符", "番線"),
+        "TRN",
+        {"sign": 2.5, "canopy": 2.0, "pipes": 1.5},
+    ),
+    "foundry": ThemePalette(
+        "foundry", (24, 20, 16),
+        ((24, 20, 16), (36, 30, 22), (30, 25, 19)),
+        (22, 18, 14), (19, 16, 12),
+        (theme.ORANGE, theme.AMBER, theme.TOXIC_GREEN),
+        ((120, 66, 34), (84, 46, 26)),
+        ("鍛造", "炉", "鋼", "出力", "危険", "立入禁止"),
+        "FND",
+        {"barrel": 2.5, "barrier": 2.0, "cones": 1.5},
+    ),
+}
+
+THEME_NAMES = tuple(_THEMES)
+
+
+def palette_for(name):
+    return _THEMES.get(name, _THEMES["street"])
 
 
 # --- Floor tile kit (spec §2) ----------------------------------------------
 
-def asphalt_base(s, rect, rng):
-    """Cracked wet asphalt: base tone, hand-painted patches, speckle."""
+def asphalt_base(s, rect, rng, pal=None):
+    """Cracked wet asphalt: base tone, hand-painted patches, speckle.
+    `pal` (optional) tints the tone set toward a theme's floor base."""
     x, y, w, h = rect
     pygame.draw.rect(s, theme.ASPHALT_MID, rect)
     tones = (theme.ASPHALT_DEEP, theme.ASPHALT, theme.ASPHALT_MID)
+    if pal is not None:
+        tones = tuple(pal.tint(c, 0.7) for c in tones)
+        pygame.draw.rect(s, pal.floor_base, rect)
     for _ in range(34):
         px = rng.uniform(x, x + w)
         py = rng.uniform(y, y + h)
@@ -95,53 +201,79 @@ def asphalt_base(s, rect, rng):
                           [(int(a), int(b)) for a, b in pts], 1)
 
 
-def curb_ring(s, play, rng, door_y=None):
-    """Rounded perimeter sidewalk curbs + recessed gutter line."""
+def _split_along(a0, a1, skips, pad=9.0):
+    """Split [a0, a1] into segments excluding each skip interval grown
+    by `pad` (curb/gutter runs stop short of door mouths)."""
+    segs = [(a0, a1)]
+    for s0, s1 in skips:
+        lo, hi = s0 - pad, s1 + pad
+        nxt = []
+        for x0, x1 in segs:
+            if hi <= x0 or lo >= x1:
+                nxt.append((x0, x1))
+                continue
+            if lo > x0:
+                nxt.append((x0, min(lo, x1)))
+            if hi < x1:
+                nxt.append((max(hi, x0), x1))
+        segs = [(x0, x1) for x0, x1 in nxt if x1 - x0 > 1]
+    return segs
+
+
+def _door_gaps(spec, side):
+    """[(gap0, gap1), ...] absolute along-wall spans of `side` doors."""
+    return [(d.gap0, d.gap1) for d in spec.doors if d.side == side]
+
+
+def curb_ring(s, play, rng, spec):
+    """Rounded perimeter sidewalk curbs + recessed gutter line; every
+    side skips its door approaches."""
     l, t, r, b = play
     cw = 8
-    strips = [
-        (l, t, r - l, cw),                      # top
-        (l, b - cw, r - l, cw),                 # bottom
-        (l, t, cw, b - t),                      # left
-    ]
-    # right curb skips the door approach
-    if door_y is not None:
-        y0, y1 = door_y
-        strips.append((r - cw, t, cw, int(y0) - 9 - t))
-        strips.append((r - cw, int(y1) + 9, cw, b - int(y1) - 9))
-    else:
-        strips.append((r - cw, t, cw, b - t))
-    for rect in strips:
-        pygame.draw.rect(s, theme.CURB, rect)
-        pygame.draw.rect(s, theme.GUTTER,
-                         (rect[0], rect[1], rect[2], rect[3]), 1)
+    gaps = {side: _door_gaps(spec, side)
+            for side in ("top", "bottom", "left", "right")}
+    strips = []  # (x, y, w, h, horizontal)
+    for x0, x1 in _split_along(l, r, gaps["top"]):
+        strips.append((x0, t, x1 - x0, cw, True))
+    for x0, x1 in _split_along(l, r, gaps["bottom"]):
+        strips.append((x0, b - cw, x1 - x0, cw, True))
+    for y0, y1 in _split_along(t, b, gaps["left"]):
+        strips.append((l, y0, cw, y1 - y0, False))
+    for y0, y1 in _split_along(t, b, gaps["right"]):
+        strips.append((r - cw, y0, cw, y1 - y0, False))
+    for (x, y, w, h, horiz) in strips:
+        pygame.draw.rect(s, theme.CURB, (x, y, w, h))
+        pygame.draw.rect(s, theme.GUTTER, (x, y, w, h), 1)
     # slab joint ticks
-    for jx in range(int(l) + 42, int(r) - 20, 42):
-        pygame.draw.line(s, theme.GUTTER, (jx, t + 1), (jx, t + cw - 1), 1)
-        pygame.draw.line(s, theme.GUTTER, (jx, b - cw + 1), (jx, b - 1), 1)
-    for jy in range(int(t) + 42, int(b) - 20, 42):
-        pygame.draw.line(s, theme.GUTTER, (l + 1, jy), (l + cw - 1, jy), 1)
-        if door_y is None or not (door_y[0] - 9 <= jy <= door_y[1] + 9):
-            pygame.draw.line(s, theme.GUTTER, (r - cw + 1, jy), (r - 1, jy), 1)
-    # inner highlight + static shadow onto the asphalt (the right shadow
-    # skips the door approach, matching the curb strips)
-    pygame.draw.rect(s, theme.CURB_EDGE, (l + cw - 1, t + cw - 1,
-                                          r - l - 2 * cw + 2, 1))
-    pygame.draw.rect(s, (10, 12, 16), (l + cw, t + cw, r - l - 2 * cw, 2))
-    pygame.draw.rect(s, (10, 12, 16), (l + cw, t + cw, 2, b - t - 2 * cw))
-    if door_y is not None:
-        dy0, dy1 = int(door_y[0]), int(door_y[1])
-        pygame.draw.rect(s, (10, 12, 16), (r - cw - 2, t + cw, 2,
-                                           dy0 - 9 - (t + cw)))
-        pygame.draw.rect(s, (10, 12, 16), (r - cw - 2, dy1 + 9, 2,
-                                           b - cw - (dy1 + 9)))
-    else:
-        pygame.draw.rect(s, (10, 12, 16), (r - cw - 2, t + cw, 2,
-                                           b - t - 2 * cw))
+    for (x, y, w, h, horiz) in strips:
+        if horiz:
+            for jx in range(int(x) + 42, int(x + w) - 20, 42):
+                pygame.draw.line(s, theme.GUTTER,
+                                 (jx, y + 1), (jx, y + h - 1), 1)
+        else:
+            for jy in range(int(y) + 42, int(y + h) - 20, 42):
+                pygame.draw.line(s, theme.GUTTER,
+                                 (x + 1, jy), (x + w - 1, jy), 1)
+    # inner highlight + static shadow onto the asphalt, per strip (door
+    # mouths stay clear because the strips stop short of them)
+    for (x, y, w, h, horiz) in strips:
+        if horiz and y < t + cw:            # top
+            pygame.draw.rect(s, theme.CURB_EDGE, (x, y + h - 1, w, 1))
+            pygame.draw.rect(s, (10, 12, 16), (x, y + h, w, 2))
+        elif horiz:                          # bottom
+            pygame.draw.rect(s, theme.CURB_EDGE, (x, y, w, 1))
+            pygame.draw.rect(s, (10, 12, 16), (x, y - 2, w, 2))
+        elif x < l + cw:                     # left
+            pygame.draw.rect(s, theme.CURB_EDGE, (x + w - 1, y, 1, h))
+            pygame.draw.rect(s, (10, 12, 16), (x + w, y, 2, h))
+        else:                                # right
+            pygame.draw.rect(s, theme.CURB_EDGE, (x, y, 1, h))
+            pygame.draw.rect(s, (10, 12, 16), (x - 2, y, 2, h))
 
 
-def gutter_grates(s, play, rng):
-    """Recessed drainage grates set into the gutter line."""
+def gutter_grates(s, play, rng, spec):
+    """Recessed drainage grates set into the gutter line, skipping door
+    approaches on every side."""
     l, t, r, b = play
     cw = 8
 
@@ -163,59 +295,113 @@ def gutter_grates(s, play, rng):
                              (rect.x + 1, rect.y + 4 + k * 5),
                              (rect.right - 2, rect.y + 4 + k * 5), 1)
 
+    gaps = {side: _door_gaps(spec, side)
+            for side in ("top", "bottom", "left", "right")}
+
+    def in_gap(side, along):
+        return any(g0 - 16 <= along <= g1 + 16 for g0, g1 in gaps[side])
+
     pos = l + 60.0
     while pos < r - 80:
         pos += rng.uniform(170, 260)
-        grate_h(pos, t + cw - 4)
-        grate_h(pos, b - cw - 2)
+        if not in_gap("top", pos):
+            grate_h(pos, t + cw - 4)
+        if not in_gap("bottom", pos):
+            grate_h(pos, b - cw - 2)
     pos = t + 60.0
     while pos < b - 80:
         pos += rng.uniform(170, 260)
-        grate_v(l + cw - 4, pos)
-        if not (_DOOR_CLEAR[0] - 16 <= pos <= _DOOR_CLEAR[1] + 16):
+        if not in_gap("left", pos):
+            grate_v(l + cw - 4, pos)
+        if not in_gap("right", pos):
             grate_v(r - cw - 2, pos)
 
 
-def lane_markings(s, play, rng):
-    """Faded dashed lane line, painted turn arrows, sector stencils."""
+def lane_markings(s, play, rng, sector):
+    """Faded dashed lane line, painted arrows, sector stencils — the
+    line axis and placement are seeded per room, so no two rooms paint
+    the same street furniture."""
     l, t, r, b = play
-    mid_y = (t + b) // 2
-    x = l + 30
-    while x < r - 60:
-        if rng.random() > 0.14:  # worn: some dashes missing
-            col = theme.MARKING_WORN if rng.random() > 0.3 else \
-                theme.mix(theme.MARKING_WORN, theme.ASPHALT_MID, 0.55)
-            pygame.draw.line(s, col, (x, mid_y), (x + 26, mid_y), 3)
-        x += 48
-    # directional arrows on the right half
-    theme.arrow(s, (1040, mid_y - 64), math.pi, 26, theme.MARKING_WORN, 3)
-    theme.arrow(s, (1040, mid_y + 76), math.pi, 26, theme.MARKING_WORN, 3)
-    theme.arrow(s, (1066, mid_y + 50), -math.pi / 2, 22, theme.MARKING_WORN, 3)
-    # sector stencils
-    big = theme.font("industrial", 54).render("SEC-04", True, theme.STENCIL)
-    s.blit(big, (int(r) - 300, int(t) + 92))
-    small = theme.font("industrial", 24).render("SEC-04", True,
-                                                theme.mix(theme.STENCIL,
-                                                          theme.ASPHALT_DEEP,
-                                                          0.4))
-    s.blit(small, (int(l) + 90, int(b) - 110))
+    horizontal = rng.random() < 0.5
+    worn_a = theme.MARKING_WORN
+    worn_b = theme.mix(theme.MARKING_WORN, theme.ASPHALT_MID, 0.55)
+
+    def dash_col():
+        return worn_a if rng.random() > 0.3 else worn_b
+
+    if horizontal:
+        mid = (t + b) // 2
+        x = l + 30
+        while x < r - 60:
+            if rng.random() > 0.14:  # worn: some dashes missing
+                pygame.draw.line(s, dash_col(), (x, mid), (x + 26, mid), 3)
+            x += 48
+        ax = rng.choice((l + 110.0, r - 250.0))
+        dirn = 0.0 if rng.random() < 0.5 else math.pi
+        theme.arrow(s, (ax, mid - 64), dirn, 26, worn_a, 3)
+        theme.arrow(s, (ax + 26, mid + 76), dirn, 26, worn_a, 3)
+        theme.arrow(s, (ax + 52, mid + 50), -math.pi / 2, 22, worn_a, 3)
+    else:
+        mid = (l + r) // 2
+        y = t + 30
+        while y < b - 60:
+            if rng.random() > 0.14:
+                pygame.draw.line(s, dash_col(), (mid, y), (mid, y + 26), 3)
+            y += 48
+        ay = rng.choice((t + 110.0, b - 250.0))
+        dirn = math.pi / 2 if rng.random() < 0.5 else -math.pi / 2
+        theme.arrow(s, (mid - 64, ay), dirn, 26, worn_a, 3)
+        theme.arrow(s, (mid + 76, ay + 26), dirn, 26, worn_a, 3)
+    # sector stencils: one big near a seeded corner, one small opposite
+    big = theme.font("industrial", 54).render(sector, True, theme.STENCIL)
+    corner = rng.randint(0, 3)
+    if corner == 0:
+        pos = (int(r) - big.get_width() - 90, int(t) + 92)
+    elif corner == 1:
+        pos = (int(l) + 90, int(t) + 92)
+    elif corner == 2:
+        pos = (int(r) - big.get_width() - 90, int(b) - big.get_height() - 130)
+    else:
+        pos = (int(l) + 90, int(b) - big.get_height() - 130)
+    s.blit(big, pos)
+    small = theme.font("industrial", 24).render(
+        sector, True, theme.mix(theme.STENCIL, theme.ASPHALT_DEEP, 0.4))
+    s.blit(small, (int(l) + 90 + rng.uniform(-30, 30),
+                   int(b) - 110 + rng.uniform(-20, 20)))
 
 
-def crosswalk(s, play, rng):
-    """Worn yellow zebra stripes before the exit gate."""
+def _zebra_bar(s, rect, rng):
+    """One worn yellow zebra bar with chipped paint."""
+    pygame.draw.rect(s, theme.MARKING_YELLOW, rect)
+    pygame.draw.rect(s, theme.mix(theme.MARKING_YELLOW, (0, 0, 0), 0.4),
+                     rect, 1)
+    for _ in range(4):
+        px = rng.uniform(rect.x, rect.right - 4)
+        py = rng.uniform(rect.y, rect.bottom - 3)
+        pygame.draw.rect(s, theme.ASPHALT_MID,
+                         (int(px), int(py), rng.uniform(3, 8), 3))
+
+
+def door_approach_paint(s, play, rng, spec):
+    """Worn zebra bars before every door (the demo crosswalk, generalized
+    to any side): stripes stack along the gap, depth into the room."""
     l, t, r, b = play
-    y0, y1 = _DOOR_CLEAR
-    for i in range(6):
-        by = y0 + 4 + i * 19
-        rect = pygame.Rect(int(r) - 108, int(by), 96, 11)
-        pygame.draw.rect(s, theme.MARKING_YELLOW, rect)
-        pygame.draw.rect(s, theme.mix(theme.MARKING_YELLOW, (0, 0, 0), 0.4),
-                         rect, 1)
-        for _ in range(4):  # chipped paint
-            px = rng.uniform(rect.x, rect.right - 4)
-            py = rng.uniform(rect.y, rect.bottom - 3)
-            pygame.draw.rect(s, theme.ASPHALT_MID, (int(px), int(py),
-                                                    rng.uniform(3, 8), 3))
+    for d in spec.doors:
+        n = max(3, int((d.span - 8) // 19) + 1)
+        for i in range(n):
+            if d.side == "right":
+                rect = pygame.Rect(int(r) - 108, int(d.gap0 + 4 + i * 19),
+                                   96, 11)
+            elif d.side == "left":
+                rect = pygame.Rect(int(l) + 12, int(d.gap0 + 4 + i * 19),
+                                   96, 11)
+            elif d.side == "top":
+                rect = pygame.Rect(int(d.gap0 + 4 + i * 19), int(t) + 12,
+                                   11, 96)
+            else:
+                rect = pygame.Rect(int(d.gap0 + 4 + i * 19), int(b) - 108,
+                                   11, 96)
+            _zebra_bar(s, rect, rng)
 
 
 def manhole(s, pos, radius, rng):
@@ -521,7 +707,7 @@ def road_story(s, play, rng):
 
 # --- Perimeter wall kit (spec §2) -------------------------------------------
 
-def wall_band(s, rect, horizontal, rng):
+def wall_band(s, rect, horizontal, rng, pal=None):
     """Corrugated, rust-streaked building wall behind a street band.
 
     Deliberately darker than the walkable asphalt so the street/building
@@ -530,10 +716,14 @@ def wall_band(s, rect, horizontal, rng):
     background depth in the stretches between storefronts. The seams and
     rivets are at fixed positions and the stains/cracks draw from a local
     RNG keyed to the band geometry, so the shared decoration stream (and
-    every downstream kit function) is left untouched.
+    every downstream kit function) is left untouched. `pal` tints the base
+    toward a theme's wall colour.
     """
     x, y, w, h = rect
-    base = (18, 21, 27) if horizontal else (16, 19, 24)
+    if pal is not None:
+        base = pal.wall_h if horizontal else pal.wall_v
+    else:
+        base = (18, 21, 27) if horizontal else (16, 19, 24)
     pygame.draw.rect(s, base, rect)
     rib_a = theme.mix(base, (255, 255, 255), 0.10)
     rib_b = theme.mix(base, (0, 0, 0), 0.25)
@@ -956,6 +1146,262 @@ def pillar_cover(s, pos, radius, rng, scene):
     junction_box(s, end, scene)
 
 
+# --- Generated-room cover and dressing --------------------------------------
+
+def cover_block(s, rect, rng, scene):
+    """Rectangular heavy cover: riveted concrete block with a hazard
+    stripe band and seeded wear. `rect` is a corner pair (x0, y0, x1,
+    y1) — the same convention as Arena collision rects. The rect-
+    obstacle counterpart of pillar_cover."""
+    x0, y0, x1, y1 = (int(v) for v in rect)
+    x, y, w, h = x0, y0, x1 - x0, y1 - y0
+    pygame.draw.ellipse(s, (10, 13, 17), (x - 2, y + 4, w + 4, h))
+    body = (96, 98, 94)
+    theme.bevel(s, (x, y, w, h), body)
+    pygame.draw.rect(s, theme.OUTLINE, (x, y, w, h), 2)
+    # hazard stripe band across the middle
+    band = pygame.Rect(x + 2, y + h // 2 - 3, w - 4, 6)
+    pygame.draw.rect(s, theme.dim(theme.GOLD_BRIGHT, 0.75), band)
+    for i in range(0, w - 4, 6):
+        pygame.draw.line(s, theme.OUTLINE,
+                         (band.x + i, band.y), (band.x + i + 2, band.bottom), 1)
+    # corner rivets + a top-edge seam
+    for rx_, ry_ in ((x + 4, y + 4), (x + w - 5, y + 4),
+                     (x + 4, y + h - 5), (x + w - 5, y + h - 5)):
+        pygame.draw.circle(s, theme.lighten(body, 0.4), (rx_, ry_), 1)
+    pygame.draw.line(s, theme.lighten(body, 0.25), (x + 2, y + 2),
+                     (x + w - 3, y + 2), 1)
+    for _ in range(3):  # seeded stains/cracks
+        sx = rng.uniform(x + 4, x + w - 12)
+        sy = rng.uniform(y + 4, y + h - 8)
+        pygame.draw.ellipse(s, theme.mix(body, (0, 0, 0), rng.uniform(0.3, 0.5)),
+                            (sx, sy, rng.uniform(5, 11), rng.uniform(3, 6)))
+    # amber beacon on the street-facing edge keeps the block readable
+    scene.beacons.append(((x + w // 2, y - 2), rng_phase(scene)))
+
+
+_DRESS_WEIGHTS = {
+    "sign": 3.0, "canopy": 2.0, "awning": 2.0, "stall": 1.0, "cafe": 1.0,
+    "ac": 1.5, "dumpster": 1.2, "crates": 1.2, "vehicle": 0.8,
+    "kiosk": 0.8, "barrier": 0.8, "cones": 1.0, "barrel": 0.8,
+    "pipes": 1.0, "box": 0.6,
+}
+# Items too wide/long for a vertical band segment.
+_DRESS_HORIZONTAL_ONLY = {"stall", "cafe", "vehicle", "dumpster"}
+
+
+def _scatter_points(play, rng, n, margin, avoid, avoid_r):
+    """Seeded points inside the play rect, keeping `avoid_r` px clear of
+    every circle in `avoid`. Returns up to n points."""
+    l, t, r, b = play
+    pts = []
+    attempts = 0
+    while len(pts) < n and attempts < n * 40:
+        attempts += 1
+        px = rng.uniform(l + margin, r - margin)
+        py = rng.uniform(t + margin, b - margin)
+        if any(math.hypot(px - cx, py - cy) < cr + avoid_r
+               for cx, cy, cr in avoid):
+            continue
+        pts.append((px, py))
+    return pts
+
+
+def dress_wall_band(s, spec, side, rng, pal, scene, gap_scale=1.0):
+    """Seed-walk one wall band and place themed dressing between the
+    corners and the door signs. Reads only the spec; every item draws
+    from the kit with palette colours. `gap_scale` > 1 thins the walk
+    (low decoration density)."""
+    rx, ry = spec.origin
+    rw, rh = spec.width, spec.height
+    wall = int(spec.wall)
+    gaps = _door_gaps(spec, side)
+    horizontal = side in ("top", "bottom")
+    if horizontal:
+        a0, a1 = rx + _CORNER, rx + rw - _CORNER
+        band_y = ry if side == "top" else ry + rh - wall
+    else:
+        a0, a1 = ry + _CORNER, ry + rh - _CORNER
+        band_x = rx if side == "left" else rx + rw - wall
+    # Keep clear of corners and of the door mouths (signs live there).
+    segs = _split_along(a0, a1, [(g0 - 48.0, g1 + 48.0) for g0, g1 in gaps],
+                        pad=0.0)
+    kinds = [k for k in _DRESS_WEIGHTS
+             if horizontal or k not in _DRESS_HORIZONTAL_ONLY]
+    weights = [pal.dressing.get(k, _DRESS_WEIGHTS[k]) for k in kinds]
+
+    def across(h):
+        """Depth offset inside the band for an item of extent h."""
+        return rng.uniform(3.0, max(3.0, wall - 6.0 - h))
+
+    def R(x, y, w, h):
+        """Int rect for the kit functions (they range over the coords)."""
+        return (int(x), int(y), max(2, int(w)), max(2, int(h)))
+
+    for (s0, s1) in segs:
+        pos = s0 + rng.uniform(16.0, 50.0)
+        while pos < s1 - 34.0:
+            kind = rng.choices(kinds, weights=weights, k=1)[0]
+            placed_along = 0.0
+            if kind == "sign":
+                if horizontal:
+                    w = rng.uniform(60, 110)
+                    h = rng.uniform(18, 24)
+                    y = band_y + across(h)
+                    neon_sign(s, R(pos, y, w, h), rng.choice(pal.signs),
+                              rng.choice(pal.neon), size=int(rng.uniform(13, 17)))
+                else:
+                    w = 24
+                    h = rng.uniform(56, 88)
+                    x = band_x + across(w)
+                    neon_sign(s, R(x, pos, w, h), rng.choice(pal.signs),
+                              rng.choice(pal.neon), size=int(rng.uniform(12, 15)),
+                              vertical=True)
+                placed_along = w if horizontal else h
+            elif kind == "canopy":
+                w = rng.uniform(100, 170)
+                h = rng.uniform(8, 26)
+                cols = tuple(rng.sample(pal.neon, k=min(len(pal.neon),
+                                                        rng.randint(2, 3))))
+                if horizontal:
+                    tube_canopy(s, R(pos, band_y + across(h), w, h), cols)
+                else:
+                    tube_canopy(s, R(band_x + across(16), pos, 16, w), cols,
+                                horizontal=False)
+                    placed_along = w
+                placed_along = max(placed_along, w)
+            elif kind == "awning":
+                w = rng.uniform(80, 160)
+                h = 6
+                if side == "top":
+                    y = band_y + wall - 8
+                elif side == "bottom":
+                    y = band_y + 2
+                elif side == "left":
+                    x = band_x + wall - 8
+                    awning(s, R(x, pos, 6, w), *pal.awning, rng)
+                    placed_along = w
+                    continue
+                else:
+                    x = band_x + 2
+                    awning(s, R(x, pos, 6, w), *pal.awning, rng)
+                    placed_along = w
+                    continue
+                awning(s, R(pos, y, w, h), *pal.awning, rng)
+                placed_along = w
+            elif kind == "stall":
+                w, h = 150, 26
+                y = band_y + 4 if side == "top" else band_y + wall - 30
+                noodle_stall(s, R(pos, y, w, h), rng, scene)
+                placed_along = w
+            elif kind == "cafe":
+                w, h = 80, 24
+                y = band_y + across(h)
+                cafe_set(s, R(pos, y, w, h), rng)
+                placed_along = w
+            elif kind == "ac":
+                w, h = 28, 20
+                if horizontal:
+                    ac_unit(s, R(pos, band_y + across(h), w, h))
+                else:
+                    ac_unit(s, R(band_x + across(w), pos, w, h))
+                placed_along = w
+            elif kind == "dumpster":
+                w, h = 52, 24
+                dumpster(s, R(pos, band_y + across(h), w, h))
+                placed_along = w
+            elif kind == "crates":
+                w, h = 44, 22
+                if horizontal:
+                    crate_stack(s, R(pos, band_y + across(h), w, h), rng)
+                else:
+                    crate_stack(s, R(band_x + across(w), pos, w, h), rng)
+                placed_along = w
+            elif kind == "vehicle":
+                w, h = 128, 28
+                vehicle(s, R(pos, band_y + across(h), w, h), rng)
+                placed_along = w
+            elif kind == "kiosk":
+                w = h = 26
+                if horizontal:
+                    kiosk(s, R(pos, band_y + across(h), w, h), scene)
+                else:
+                    kiosk(s, R(band_x + across(w), pos, w, h), scene)
+                placed_along = w
+            elif kind == "barrier":
+                if horizontal:
+                    jersey_barrier(s, R(pos, band_y + across(14), 34, 14),
+                                   scene, vertical=False)
+                    placed_along = 34
+                else:
+                    jersey_barrier(s, R(band_x + across(14), pos, 14, 34),
+                                   scene, vertical=True)
+                    placed_along = 34
+            elif kind == "cones":
+                n = rng.randint(1, 2)
+                for _ in range(n):
+                    d = rng.uniform(0, 26)
+                    if horizontal:
+                        cone(s, (pos + d, band_y + wall - rng.uniform(8, 16)),
+                             scene, beacon=(rng.random() < 0.4))
+                    else:
+                        cone(s, (band_x + rng.uniform(8, wall - 8), pos + d),
+                             scene, beacon=(rng.random() < 0.4))
+                placed_along = 30
+            elif kind == "barrel":
+                if horizontal:
+                    coolant_barrel(s, (pos + 8, band_y + wall - 12), scene)
+                else:
+                    coolant_barrel(s, (band_x + wall // 2, pos + 8), scene)
+                placed_along = 18
+            elif kind == "pipes":
+                if horizontal:
+                    w = rng.uniform(80, 140)
+                    pipes(s, R(pos, band_y + wall - 9, w, 5),
+                          horizontal=True)
+                    placed_along = w
+                else:
+                    h = rng.uniform(60, 110)
+                    pipes(s, R(band_x + wall - 11, pos, 5, h),
+                          horizontal=False)
+                    placed_along = h
+            else:  # box
+                if horizontal:
+                    junction_box(s, (pos + 6, band_y + wall - 10), scene)
+                else:
+                    junction_box(s, (band_x + wall // 2, pos + 6), scene)
+                placed_along = 14
+            pos += max(placed_along, 20.0) \
+                + rng.uniform(46.0, 120.0) * gap_scale
+
+
+def _gate_geom(spec, door):
+    """(recess_rect, axis, mouth) for a door: `axis` is the wall axis the
+    gap runs along ("x" for top/bottom doors, "y" for left/right), and
+    `mouth` is the (x, y) point on the wall face where light spills."""
+    rx, ry = spec.origin
+    rw, rh = spec.width, spec.height
+    wall = int(spec.wall)
+    l, t, r, b = spec.play
+    g0, g1 = int(door.gap0), int(door.gap1)
+    gap = g1 - g0
+    if door.side == "right":
+        x = int(r)
+        recess = pygame.Rect(x + 4, g0, (rx + rw - 4) - (x + 4), gap)
+        return recess, "y", (x + 2, (g0 + g1) // 2)
+    if door.side == "left":
+        x = int(l)
+        recess = pygame.Rect(rx + 4, g0, (x - 4) - (rx + 4), gap)
+        return recess, "y", (x - 2, (g0 + g1) // 2)
+    if door.side == "top":
+        y = int(t)
+        recess = pygame.Rect(g0, ry + 4, gap, (y - 4) - (ry + 4))
+        return recess, "x", ((g0 + g1) // 2, y - 2)
+    y = int(b)
+    recess = pygame.Rect(g0, y + 4, gap, (ry + rh - 4) - (y + 4))
+    return recess, "x", ((g0 + g1) // 2, y + 2)
+
+
 # --- The Scene ----------------------------------------------------------------
 
 class Scene:
@@ -975,131 +1421,113 @@ class Scene:
         self.road_scenes = []     # road vignettes (PropSpec list)
 
     def bake(self):
+        """Compose the whole static room from the spec: wall bands with
+        door gaps, themed floor, seeded dressing, cover, doors, cables.
+        Every placement draws from the scene's private seeded streams —
+        never the game RNG — so simulation determinism is untouched."""
         spec = self.spec
-        s = pygame.Surface((spec.width, spec.height))
-        s.fill((12, 15, 20))
+        s = pygame.Surface((config.WINDOW_WIDTH, config.WINDOW_HEIGHT))
+        s.fill(config.BG_COLOR)
+        rx, ry = spec.origin
+        rw, rh = spec.width, spec.height
         l, t, r, b = spec.play
         wall = int(spec.wall)
+        pal = palette_for(spec.theme)
         rng = self.rng
+        deco = max(0.35, min(1.5, float(spec.deco_density)))
+        gap_scale = max(0.6, min(2.0, 1.0 / deco))
 
-        # (1) perimeter bands + corner modules
-        wall_band(s, (0, 0, spec.width, wall), True, rng)
-        wall_band(s, (0, spec.height - wall, spec.width, wall), True, rng)
-        wall_band(s, (0, 0, wall, spec.height), False, rng)
-        wall_band(s, (spec.width - wall, 0, wall, spec.height), False, rng)
-        for cx, cy in ((0, 0), (spec.width - 44, 0), (0, spec.height - 44),
-                       (spec.width - 44, spec.height - 44)):
-            corner_module(s, (cx, cy, 44, 44), rng)
+        # (1) perimeter wall bands, split at every door gap + corners
+        def band_segments(side):
+            if side in ("top", "bottom"):
+                segs = _split_along(rx, rx + rw, _door_gaps(spec, side),
+                                    pad=0.0)
+                y = ry if side == "top" else ry + rh - wall
+                return [(pygame.Rect(int(x0), int(y), int(x1 - x0), wall),
+                         True) for x0, x1 in segs]
+            segs = _split_along(ry, ry + rh, _door_gaps(spec, side),
+                                pad=0.0)
+            x = rx if side == "left" else rx + rw - wall
+            return [(pygame.Rect(int(x), int(y0), wall, int(y1 - y0)),
+                     False) for y0, y1 in segs]
 
-        # (2) street: asphalt, curbs, gutters, markings
+        for side in ("top", "bottom", "left", "right"):
+            for rect, horiz in band_segments(side):
+                if rect.w > 1 and rect.h > 1:
+                    wall_band(s, rect, horiz, rng, pal)
+        for cx, cy in ((rx, ry), (rx + rw - _CORNER, ry),
+                       (rx, ry + rh - _CORNER),
+                       (rx + rw - _CORNER, ry + rh - _CORNER)):
+            corner_module(s, (int(cx), int(cy), _CORNER, _CORNER), rng)
+
+        # (2) floor: themed asphalt, curbs, gutters, markings, door paint
         play = (l, t, r, b)
-        asphalt_base(s, (int(l), int(t), int(r - l), int(b - t)), rng)
-        dy0, dy1 = spec.door[1], spec.door[2]
-        curb_ring(s, play, rng, door_y=(dy0, dy1))
-        gutter_grates(s, play, rng)
-        lane_markings(s, play, rng)
-        crosswalk(s, play, rng)
-        for pos, rad in (((250, 170), 15), ((640, 560), 16), ((1030, 210), 13),
-                         ((480, 610), 14)):
-            manhole(s, pos, rad, rng)
-        for pos, neon in (((210, 300), theme.NEON_PINK),
-                          ((520, 150), theme.NEON_PINK),
-                          ((880, 300), theme.NEON_CYAN),
-                          ((300, 600), theme.VIOLET),
-                          ((770, 610), theme.NEON_PINK),
-                          ((1100, 470), theme.NEON_CYAN),
-                          ((660, 120), theme.NEON_PINK)):
-            puddle(s, pos, rng, neon)
+        asphalt_base(s, (int(l), int(t), int(r - l), int(b - t)), rng, pal)
+        curb_ring(s, play, rng, spec)
+        gutter_grates(s, play, rng, spec)
+        lane_markings(s, play, rng, spec.sector)
+        door_approach_paint(s, play, rng, spec)
+
+        # (3) seeded floor scatter: manholes, puddles, steam vents
+        circles = spec.obstacle_circles
+        for pos in _scatter_points(play, rng, rng.randint(2, 5), 46,
+                                   circles, 16):
+            manhole(s, pos, rng.uniform(12, 17), rng)
+        n_pud = max(2, int(rng.randint(4, 7) * deco))
+        for pos in _scatter_points(play, rng, n_pud, 36, circles, 8):
+            puddle(s, pos, rng, rng.choice(pal.neon))
         floor_decals(s, play, rng)
-        # street wear on its own stream: the shared decoration rng is left
-        # untouched so the reviewed baseline decoration stays identical
+        # street wear + road storytelling keep their own rng streams
         floor_detail(s, play, random.Random(spec.seed ^ 0x1D3B3B3B))
-        # road-level storytelling on its own stream (centre included, all
-        # flat/walkable so the fight space stays readable)
         road_story(s, play, random.Random(spec.seed ^ 0x5EEDC0DE))
-        for vx, vy in ((250, 630), (1010, 590), (170, 330)):
-            self._vent_grate(s, (vx, vy))
-            self.vents.append((vx, vy))
+        for pos in _scatter_points(play, rng, rng.randint(2, 4), 60,
+                                   circles, 22):
+            self._vent_grate(s, pos)
+            self.vents.append(pos)
 
-        # (3) top band storefronts
-        awning(s, (98, 0, 164, 7), (140, 52, 44), (92, 36, 32), rng)
-        noodle_stall(s, (100, 6, 160, 28), rng, self)
-        cafe_set(s, (285, 8, 90, 26), rng)
-        neon_sign(s, (410, 2, 110, 24), "ホテル", theme.NEON_PINK, size=17)
-        neon_sign(s, (430, 26, 90, 12), "空きPOD", theme.NEON_CYAN, size=9)
-        tube_canopy(s, (560, 4, 170, 32),
-                    (theme.NEON_MAGENTA, theme.NEON_CYAN))
-        ac_unit(s, (760, 8, 28, 20))
-        dumpster(s, (810, 8, 52, 24))
-        vehicle(s, (900, 4, 130, 30), rng)
-        crate_stack(s, (1060, 10, 44, 22), rng)
-        cone(s, (1130, 16), self)
-        cone(s, (1148, 26), self, beacon=True)
-        coolant_barrel(s, (1190, 18), self)
-        pipes(s, (620, 32, 120, 5), horizontal=True)
+        # (4) themed wall dressing on all four bands, then exit signs
+        # flanking every door mouth (dressing keeps gap +/- 48 clear)
+        for side in ("top", "bottom", "left", "right"):
+            dress_wall_band(s, spec, side, rng, pal, self, gap_scale)
+        for door in spec.doors:
+            self._exit_signs(s, door)
 
-        # (4) left band
-        neon_sign(s, (8, 90, 24, 84), "バー", theme.NEON_PINK, size=15,
-                  vertical=True)
-        tube_canopy(s, (12, 210, 16, 64), (theme.NEON_PINK,), horizontal=False)
-        ac_unit(s, (8, 306, 24, 20))
-        pipes(s, (26, 350, 8, 80), horizontal=False)
-        crate_stack(s, (6, 452, 30, 34), rng)
-        cone(s, (14, 524), self)
-        cone(s, (28, 548), self, beacon=True)
-        corner_module(s, (6, 584, 28, 40), rng)
-        coolant_barrel(s, (16, 644), self)
-
-        # (5) right band (door keep-out) + exit gate frame
-        tube_canopy(s, (1250, 110, 14, 160),
-                    (theme.NEON_CYAN, theme.VIOLET, theme.NEON_PINK),
-                    horizontal=False)
-        neon_sign(s, (1246, 288, 30, 13), "出口", theme.NEON_CYAN, size=9)
-        self._door_frame(s)
-        neon_sign(s, (1246, 418, 30, 13), "出口", theme.NEON_CYAN, size=9)
-        tube_canopy(s, (1250, 444, 14, 150),
-                    (theme.NEON_PINK, theme.NEON_CYAN), horizontal=False)
-        ac_unit(s, (1248, 612, 26, 20))
-        jersey_barrier(s, (1248, 644, 16, 34), self, vertical=True)
-
-        # (6) bottom band (behind the semi-transparent HUD bar)
-        awning(s, (296, 681, 34, 5), (96, 62, 128), (62, 40, 86), rng)
-        kiosk(s, (300, 686, 26, 26), self)
-        cafe_set(s, (420, 688, 80, 24), rng)
-        tube_canopy(s, (560, 694, 200, 10), (theme.NEON_PINK,))
-        crate_stack(s, (820, 688, 44, 22), rng)
-        coolant_barrel(s, (896, 698), self)
-        ac_unit(s, (950, 688, 26, 20))
-        dumpster(s, (1060, 686, 52, 24))
-        cone(s, (1160, 694), self)
-        cone(s, (1180, 702), self, beacon=True)
+        # (5) door frames: armored recess around every gap
+        for door in spec.doors:
+            self._door_frame(s, door)
 
         # (6b) procedural edge clutter: seed-driven environmental props
-        # lining the perimeter ring and corners. Decorative in this frozen
-        # room (see systems/props.py); placement reads only the RoomSpec, so
-        # a generated room gets a different edge layout from the same kit.
+        # lining the perimeter ring and corners (systems/props.py).
         self.props = generate_props(spec, random.Random(spec.seed ^ 0x9E3779B9))
         draw_props(s, self.props, rng)
 
         # (6c) road-level vignettes on the road itself: wrecked cars, tyre
-        # piles, roadwork. A dedicated rng stream (placement + art) so the
-        # shared decoration rng — and the pillars/cables drawn after — stay
-        # identical to the reviewed baseline.
+        # piles, roadwork. Dedicated rng stream (placement + art).
         road_rng = random.Random(spec.seed ^ 0x5C0BAD5E)
         self.road_scenes = generate_road_scenes(spec, road_rng)
         draw_props(s, self.road_scenes, road_rng)
 
-        # (7) heavy circular cover: the four config pillars
-        for px, py, pr in spec.pillars:
-            pillar_cover(s, (px, py), pr, rng, self)
+        # (7) heavy cover: circle pillars + rect cover blocks
+        for cx, cy, cr in spec.obstacle_circles:
+            pillar_cover(s, (cx, cy), cr, rng, self)
+        for rect in spec.obstacle_rects:
+            cover_block(s, rect, rng, self)
 
-        # (8) sagging corner power cables (sway is drawn per frame)
-        self.cables = [
-            ((26, 16), (300, 10), 9, 0.0),
-            ((1254, 16), (980, 10), 9, 1.7),
-            ((14, 120), (10, 320), 7, 0.9),
-            ((1266, 470), (1270, 620), 7, 2.4),
-        ]
+        # (8) seeded corner power cables (sway is drawn per frame)
+        self.cables = []
+        corners = [(rx + 10.0, ry + 10.0), (rx + rw - 10.0, ry + 10.0),
+                   (rx + 10.0, ry + rh - 10.0),
+                   (rx + rw - 10.0, ry + rh - 10.0)]
+        rng.shuffle(corners)
+        for (ax, ay) in corners[:rng.randint(2, 3)]:
+            sx = 1.0 if ax < rx + rw / 2 else -1.0
+            sy = 1.0 if ay < ry + rh / 2 else -1.0
+            if rng.random() < 0.5:
+                end = (ax + sx * rng.uniform(240, 420), ay + sy * 4)
+            else:
+                end = (ax + sx * 4, ay + sy * rng.uniform(140, 280))
+            self.cables.append(((ax, ay), end, rng.uniform(6, 10),
+                                rng.uniform(0, 6.28)))
         for p1, p2, _sag, _ph in self.cables:
             cable_anchor(s, p1)
             cable_anchor(s, p2)
@@ -1115,22 +1543,68 @@ class Scene:
             pygame.draw.line(s, (46, 52, 58), (x - 5 + k * 5, y - 3),
                              (x - 5 + k * 5, y + 3), 1)
 
-    def _door_frame(self, s):
-        """Recessed armored doorway around the gate gap (static part)."""
+    def _exit_signs(self, s, door):
+        """Neon exit signs flanking a door mouth, on the wall band."""
         spec = self.spec
-        x = int(spec.play[2])
-        y0, y1 = int(spec.door[1]), int(spec.door[2])
-        frame = pygame.Rect(x - 2, y0 - 6, spec.width - x + 2,
-                            (y1 - y0) + 12)
+        rx, ry = spec.origin
+        rw, rh = spec.width, spec.height
+        g0, g1 = int(door.gap0), int(door.gap1)
+        col = theme.NEON_CYAN
+        if door.side == "right":
+            x = rx + rw - 34
+            neon_sign(s, (x, g0 - 24, 30, 13), "出口", col, size=9)
+            neon_sign(s, (x, g1 + 11, 30, 13), "出口", col, size=9)
+        elif door.side == "left":
+            x = rx + 4
+            neon_sign(s, (x, g0 - 24, 30, 13), "出口", col, size=9)
+            neon_sign(s, (x, g1 + 11, 30, 13), "出口", col, size=9)
+        elif door.side == "top":
+            y = ry + 6
+            neon_sign(s, (g0 - 40, y, 30, 13), "出口", col, size=9)
+            neon_sign(s, (g1 + 10, y, 30, 13), "出口", col, size=9)
+        else:
+            y = ry + rh - 19
+            neon_sign(s, (g0 - 40, y, 30, 13), "出口", col, size=9)
+            neon_sign(s, (g1 + 10, y, 30, 13), "出口", col, size=9)
+
+    def _door_frame(self, s, door):
+        """Recessed armored doorway around a gate gap (static part),
+        any side: bevel + rivets + recess + hazard chevrons on the lips."""
+        spec = self.spec
+        rx, ry = spec.origin
+        rw, rh = spec.width, spec.height
+        l, t, r, b = spec.play
+        g0, g1 = int(door.gap0), int(door.gap1)
+        gap = g1 - g0
+        if door.side == "right":
+            x = int(r)
+            frame = pygame.Rect(x - 2, g0 - 6, (rx + rw) - (x - 2),
+                                gap + 12)
+            chev = ([(x + 2 + i * 7, g0 - 5, 4, 3) for i in range(4)] +
+                    [(x + 2 + i * 7, g1 + 2, 4, 3) for i in range(4)])
+        elif door.side == "left":
+            x = int(l)
+            frame = pygame.Rect(rx, g0 - 6, (x + 2) - rx, gap + 12)
+            chev = ([(x - 6 - i * 7, g0 - 5, 4, 3) for i in range(4)] +
+                    [(x - 6 - i * 7, g1 + 2, 4, 3) for i in range(4)])
+        elif door.side == "top":
+            y = int(t)
+            frame = pygame.Rect(g0 - 6, ry, gap + 12, (y + 2) - ry)
+            chev = ([(g0 - 5, y - 9 - i * 7, 3, 4) for i in range(4)] +
+                    [(g1 + 2, y - 9 - i * 7, 3, 4) for i in range(4)])
+        else:
+            y = int(b)
+            frame = pygame.Rect(g0 - 6, y - 2, gap + 12,
+                                (ry + rh) - (y - 2))
+            chev = ([(g0 - 5, y + 2 + i * 7, 3, 4) for i in range(4)] +
+                    [(g1 + 2, y + 2 + i * 7, 3, 4) for i in range(4)])
         theme.bevel(s, frame, (30, 35, 42))
         theme.rivets(s, frame, inset=5, step=18)
-        recess = pygame.Rect(x + 4, y0, spec.width - x - 8, y1 - y0)
+        recess, _axis, _mouth = _gate_geom(spec, door)
         pygame.draw.rect(s, (14, 17, 22), recess)
         pygame.draw.rect(s, (44, 50, 57), recess, 1)
-        # hazard chevrons on the frame lips
-        for i in range(4):
-            pygame.draw.rect(s, theme.GOLD_BRIGHT, (x + 2 + i * 7, y0 - 5, 4, 3))
-            pygame.draw.rect(s, theme.GOLD_BRIGHT, (x + 2 + i * 7, y1 + 2, 4, 3))
+        for c in chev:
+            pygame.draw.rect(s, theme.GOLD_BRIGHT, c)
 
     # --- per-frame ---------------------------------------------------------
 
@@ -1139,8 +1613,8 @@ class Scene:
             self.bake()
         surf.blit(self._static, (ox, oy))
 
-    def draw_dynamic(self, surf, ox, oy, t, door):
-        """Pulsing lights, beacons, and the exit-gate energy barrier."""
+    def draw_dynamic(self, surf, ox, oy, t, doors):
+        """Pulsing lights, beacons, and the exit-gate energy barriers."""
         # pillar curb lights
         for (px, py), phase in self.pillar_lights:
             k = 0.55 + 0.45 * math.sin(t * 2.4 + phase)
@@ -1161,7 +1635,8 @@ class Scene:
         for (bx, by), phase in self.box_blinkers:
             if math.sin(t * 1.9 + phase) > 0:
                 pygame.draw.circle(surf, (255, 70, 60), (bx + ox, by + oy), 1)
-        self._draw_gate(surf, ox, oy, t, door)
+        for door in doors:
+            self._draw_gate(surf, ox, oy, t, door)
 
     def _glow_surface(self, color):
         """Pre-rendered soft radial glow (SRCALPHA). A flat ellipse would
@@ -1184,64 +1659,119 @@ class Scene:
         return surf
 
     def _draw_gate(self, surf, ox, oy, t, door):
+        """The energy barrier in a door recess: pulsing crimson grid when
+        locked, warm slide-out slab when open. Axis-aware: the gap (and
+        the slab retraction) runs along the wall for any side."""
         spec = self.spec
-        x = int(spec.play[2])
-        y0, y1 = int(spec.door[1]), int(spec.door[2])
-        gap = y1 - y0
-        rx, ry = x + 4 + ox, y0 + oy
-        rw = spec.width - x - 8
+        recess, axis, mouth = _gate_geom(spec, door)
+        rx, ry = recess.x + ox, recess.y + oy
+        rw, rh = recess.w, recess.h
+        gap = rh if axis == "y" else rw
+        mx, my = mouth[0] + ox, mouth[1] + oy
 
-        def spill(color, alpha):
-            """Soft light pool across the crosswalk, cropped at the wall
-            face so it never bleeds onto the band or HUD."""
+        def spill(color, alpha, push=0.0):
+            """Soft light pool spilling from the mouth into the room,
+            cropped at the wall face so it never bleeds onto the band.
+            `push` shifts the glow centre that far into the room so the
+            peak lands on the floor, not on the cropped wall edge."""
             g = self._glow_surface(color)
             g.set_alpha(max(0, min(255, int(alpha))))
-            cx = x + 2 + ox
-            cy = (y0 + y1) // 2 + oy
-            left = cx - g.get_width() // 2
-            top = cy - g.get_height() // 2
-            area_w = min(g.get_width(), int(spec.play[2]) + ox - left)
-            if area_w > 0:
-                surf.blit(g, (left, top),
-                          pygame.Rect(0, 0, area_w, g.get_height()))
+            gw, gh = g.get_width(), g.get_height()
+            nx, ny = 0.0, 0.0
+            if door.side == "right":
+                nx = -push
+            elif door.side == "left":
+                nx = push
+            elif door.side == "top":
+                ny = push
+            else:
+                ny = -push
+            left = int(mx + nx - gw // 2)
+            top = int(my + ny - gh // 2)
+            l, tp, rr, bb = spec.play
+            if door.side == "right":
+                # room lies left of the wall: keep the glow's left part
+                area = pygame.Rect(0, 0,
+                                   max(0, int(rr) + ox - left), gh)
+            elif door.side == "left":
+                x0 = max(0, int(l) + ox - left)
+                area = pygame.Rect(x0, 0, gw - x0, gh)
+            elif door.side == "top":
+                # room lies below the wall: keep the glow's lower part
+                y0 = max(0, int(tp) + oy - top)
+                area = pygame.Rect(0, y0, gw, gh - y0)
+            else:
+                # room lies above the wall: keep the glow's upper part
+                area = pygame.Rect(0, 0, gw,
+                                   max(0, int(bb) + oy - top))
+            if area.w > 0 and area.h > 0:
+                surf.blit(g, (left + area.x, top + area.y), area)
             g.set_alpha(255)
 
         if not door.open:
             # pulsing crimson laser-grid barrier (#FF3636)
             k = 0.62 + 0.38 * math.sin(t * 3.6)
             spill(theme.LASER_RED, 100 + 140 * k)
-            pygame.draw.rect(surf, (34, 10, 12), (rx, ry, rw, gap))
+            pygame.draw.rect(surf, (34, 10, 12), (rx, ry, rw, rh))
             grid = theme.mix((60, 14, 16), theme.LASER_RED, k)
-            for gy in range(ry + 3, ry + gap - 1, 8):
-                pygame.draw.line(surf, grid, (rx + 1, gy), (rx + rw - 1, gy), 1)
-            for gx in range(rx + 4, rx + rw - 2, 8):
-                pygame.draw.line(surf, theme.dim(grid, 0.55),
-                                 (gx, ry + 2), (gx, ry + gap - 2), 1)
+            if axis == "y":
+                for gy in range(ry + 3, ry + rh - 1, 8):
+                    pygame.draw.line(surf, grid, (rx + 1, gy),
+                                     (rx + rw - 1, gy), 1)
+                for gx in range(rx + 4, rx + rw - 2, 8):
+                    pygame.draw.line(surf, theme.dim(grid, 0.55),
+                                     (gx, ry + 2), (gx, ry + rh - 2), 1)
+            else:
+                for gx in range(rx + 3, rx + rw - 1, 8):
+                    pygame.draw.line(surf, grid, (gx, ry + 1),
+                                     (gx, ry + rh - 1), 1)
+                for gy in range(ry + 4, ry + rh - 2, 8):
+                    pygame.draw.line(surf, theme.dim(grid, 0.55),
+                                     (rx + 2, gy), (rx + rw - 2, gy), 1)
             pygame.draw.rect(surf, theme.dim(theme.LASER_RED, 0.35 * k),
-                             (rx - 1, ry - 1, rw + 2, gap + 2), 2)
+                             (rx - 1, ry - 1, rw + 2, rh + 2), 2)
         else:
-            # switches off / green when the room clears
+            # switches off / green when the room clears: the slab
+            # retracts toward both ends of the gap
             h = int(gap * (1.0 - door.anim))
             band = (gap - h) // 2
             bright = (255, 214, 150)
             if band > 0:  # warm light in the revealed part
-                spill(bright, 190)
+                # double-blit + push into the room: the single glow's
+                # peak alpha is too subtle to read as an open passage
+                spill(bright, 255, push=26.0)
+                spill(bright, 255, push=26.0)
                 warm = (150, 112, 60)
-                pygame.draw.rect(surf, warm, (rx, ry, rw, band))
-                pygame.draw.rect(surf, warm, (rx, ry + gap - band, rw, band))
-                pygame.draw.line(surf, bright, (rx, ry + band - 1),
-                                 (rx + rw, ry + band - 1), 1)
-                pygame.draw.line(surf, bright, (rx, ry + gap - band),
-                                 (rx + rw, ry + gap - band), 1)
+                if axis == "y":
+                    pygame.draw.rect(surf, warm, (rx, ry, rw, band))
+                    pygame.draw.rect(surf, warm,
+                                     (rx, ry + gap - band, rw, band))
+                    pygame.draw.line(surf, bright, (rx, ry + band - 1),
+                                     (rx + rw, ry + band - 1), 1)
+                    pygame.draw.line(surf, bright, (rx, ry + gap - band),
+                                     (rx + rw, ry + gap - band), 1)
+                else:
+                    pygame.draw.rect(surf, warm, (rx, ry, band, rh))
+                    pygame.draw.rect(surf, warm,
+                                     (rx + gap - band, ry, band, rh))
+                    pygame.draw.line(surf, bright, (rx + band - 1, ry),
+                                     (rx + band - 1, ry + rh), 1)
+                    pygame.draw.line(surf, bright, (rx + gap - band, ry),
+                                     (rx + gap - band, ry + rh), 1)
             if h > 0:  # remaining green energy slab
-                cy = ry + gap // 2
-                slab = pygame.Rect(rx, cy - h // 2, rw, h)
+                if axis == "y":
+                    slab = pygame.Rect(rx, ry + gap // 2 - h // 2, rw, h)
+                else:
+                    slab = pygame.Rect(rx + gap // 2 - h // 2, ry, h, rh)
                 pygame.draw.rect(surf, (24, 54, 38), slab)
                 pygame.draw.rect(surf, (96, 224, 148), slab, 2)
                 pygame.draw.rect(surf, theme.dim((96, 224, 148), 0.4),
                                  (slab.x - 1, slab.y - 1, slab.w + 2,
                                   slab.h + 2), 1)
             else:
-                pygame.draw.rect(surf, (140, 105, 55), (rx, ry, rw, gap))
-                pygame.draw.rect(surf, (96, 224, 148), (rx - 1, ry - 1,
-                                                        rw + 2, gap + 2), 2)
+                # Fully retracted: a warm lit passage, no slab outline.
+                pygame.draw.rect(surf, (140, 105, 55), (rx, ry, rw, rh))
+                pygame.draw.rect(surf, theme.dim(bright, 0.5),
+                                 (rx, ry, rw, 1))
+                pygame.draw.rect(surf, theme.dim(bright, 0.5),
+                                 (rx, ry + rh - 1, rw, 1))

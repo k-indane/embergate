@@ -462,18 +462,57 @@ def footprint_of(kind, size):
     return (rad * 2 * wm, rad * 2 * hm)
 
 
+# --- keep-outs (any-side doors, circle+rect obstacles) ----------------------
+
+def _door_zones(spec, pad=44.0, depth=120.0):
+    """Approach keep-out rects (x0, y0, x1, y1) in front of every door."""
+    l, t, r, b = (float(v) for v in spec.play)
+    zones = []
+    for d in spec.doors:
+        g0, g1 = float(d.gap0) - pad, float(d.gap1) + pad
+        if d.side == "right":
+            zones.append((r - depth, g0, r + 1.0, g1))
+        elif d.side == "left":
+            zones.append((l - 1.0, g0, l + depth, g1))
+        elif d.side == "top":
+            zones.append((g0, t - 1.0, g1, t + depth))
+        else:
+            zones.append((g0, b - depth, g1, b + 1.0))
+    return zones
+
+
+def _obstacle_keepout(spec, margin):
+    """Bounding circles covering every obstacle footprint plus a margin."""
+    out = [(cx, cy, cr + margin) for cx, cy, cr in spec.obstacle_circles]
+    for x0, y0, x1, y1 in spec.obstacle_rects:
+        cx = (float(x0) + float(x1)) / 2.0
+        cy = (float(y0) + float(y1)) / 2.0
+        rad = math.hypot(float(x1) - float(x0),
+                         float(y1) - float(y0)) / 2.0 + margin
+        out.append((cx, cy, rad))
+    return out
+
+
+def _in_keepout(x, y, zones, keep):
+    for zx0, zy0, zx1, zy1 in zones:
+        if zx0 <= x <= zx1 and zy0 <= y <= zy1:
+            return True
+    return any(math.hypot(x - cx, y - cy) < cr for cx, cy, cr in keep)
+
+
 # --- Placement ----------------------------------------------------------------
 
 def generate_props(spec, rng, spacing=110.0, skip_p=0.10, ring_depth=20.0):
     """Emit edge/corner prop placements from a RoomSpec.
 
-    Reads only spec.play / spec.door / spec.pillars — arena-agnostic. Props
-    line the inner perimeter ring in small deliberate piles and cluster at
-    the corners; the door approach and pillar footprints are kept clear.
-    Returns a list of PropSpec in draw order.
+    Reads only spec.play / spec.doors / spec.obstacle_* — arena-agnostic.
+    Props line the inner perimeter ring in small deliberate piles and
+    cluster at the corners; every door approach and obstacle footprint
+    keeps a working margin. Returns a list of PropSpec in draw order.
     """
     l, t, r, b = (float(v) for v in spec.play)
-    dy0, dy1 = float(spec.door[1]), float(spec.door[2])
+    zones = _door_zones(spec)
+    keep = _obstacle_keepout(spec, 30.0)
     kinds = [k for k in _PROP_KINDS if _PROP_KINDS[k][1] > 0]
     weights = [_PROP_KINDS[k][1] for k in kinds]
     sizes = list(SIZE_PX)
@@ -487,14 +526,7 @@ def generate_props(spec, rng, spacing=110.0, skip_p=0.10, ring_depth=20.0):
                         rng.random() < 0.5)
 
     def blocked(x, y):
-        # exit-gate approach + crosswalk (right band)
-        if x > r - 120 and dy0 - 44 <= y <= dy1 + 44:
-            return True
-        # pillar footprints keep a working margin
-        for px, py, pr in spec.pillars:
-            if math.hypot(x - px, y - py) < pr + 30:
-                return True
-        return False
+        return _in_keepout(x, y, zones, keep)
 
     def place(x, y):
         if blocked(x, y):
@@ -560,20 +592,14 @@ def generate_road_scenes(spec, rng, scene_count=None):
     if scene_count is None:
         scene_count = rng.randint(2, 4)
     l, t, r, b = (float(v) for v in spec.play)
-    dy0, dy1 = float(spec.door[1]), float(spec.door[2])
+    zones = _door_zones(spec)
+    keep = _obstacle_keepout(spec, 46.0)
     cx, cy = (l + r) / 2.0, (t + b) / 2.0
     props = []
     anchors = []
 
     def blocked(x, y):
-        # exit-gate approach + crosswalk (right band)
-        if x > r - 120 and dy0 - 44 <= y <= dy1 + 44:
-            return True
-        # pillar footprints keep a working margin (scenes are bulky)
-        for px, py, pr in spec.pillars:
-            if math.hypot(x - px, y - py) < pr + 46:
-                return True
-        return False
+        return _in_keepout(x, y, zones, keep)
 
     def pick_anchor():
         for _ in range(70):

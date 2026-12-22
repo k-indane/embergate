@@ -560,8 +560,8 @@ class Hexcaller(Enemy):
 
     def _cornered(self, game):
         x, y = self.pos
-        wall = min(x - config.PLAY_LEFT, config.PLAY_RIGHT - x,
-                   y - config.PLAY_TOP, config.PLAY_BOTTOM - y)
+        l, t, r, b = game.arena.play
+        wall = min(x - l, r - x, y - t, b - y)
         return wall < config.HEX_CORNERED_WALL
 
     def _steer(self, game, dt):

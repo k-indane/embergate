@@ -129,8 +129,8 @@ class Player:
                 self.vel = vscale(vunit(self.vel), speed) if speed > 0.0 else (0.0, 0.0)
 
         self.pos = arena.resolve(
-            vadd(self.pos, vscale(vadd(self.vel, self.kb), dt)), self.radius
-        )
+            vadd(self.pos, vscale(vadd(self.vel, self.kb), dt)), self.radius,
+            allow_door_pass=True)
 
     def try_dodge(self, move_input: Vec2) -> bool:
         """Start a dodge. Direction is the move input, else the aim vector."""

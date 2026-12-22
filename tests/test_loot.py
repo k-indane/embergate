@@ -89,8 +89,9 @@ def test_rune_pick_then_door_opens():
     g.player.pos = rune.pos  # walk over it
     g.step()
     assert g.runes[rune.key] is True
-    assert not g.arena.door.open
-    step_until(g, lambda g: g.arena.door.open, max_ticks=120)  # 1.2 s delay
+    assert not g.arena.doors[0].open
+    step_until(g, lambda g: g.arena.doors[0].open,
+               max_ticks=120)  # 1.2 s delay
     assert g.waves.door_opened
 
 
@@ -99,7 +100,7 @@ def test_walk_through_door_ends_run():
     w = g.waves
     w.cache_active = True
     w.door_opened = True
-    g.arena.door.open = True
+    g.arena.doors[0].open = True
     g.player.pos = (1250.0, 360.0)
     step_until(g, lambda g: g.state is State.END, max_ticks=90)
     assert g.state is State.END

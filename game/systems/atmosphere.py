@@ -56,7 +56,7 @@ class Atmosphere:
     def draw(self, screen, ox, oy, t, scene):
         self._draw_cables(screen, ox, oy, t, scene)
         self._draw_steam(screen, ox, oy, t, scene)
-        self._draw_rain(screen, ox, oy, t)
+        self._draw_rain(screen, ox, oy, t, scene)
         screen.blit(self._vignette_surface(), (0, 0))
 
     def _draw_cables(self, screen, ox, oy, t, scene):
@@ -89,10 +89,9 @@ class Atmosphere:
             screen.blit(puff, (int(x), int(y)))
         puff.set_alpha(255)
 
-    def _draw_rain(self, screen, ox, oy, t):
+    def _draw_rain(self, screen, ox, oy, t, scene):
         """Diagonal rain streaks over the walkable asphalt only."""
-        l, tp, r, b = config.PLAY_LEFT, config.PLAY_TOP, \
-            config.PLAY_RIGHT, config.PLAY_BOTTOM
+        l, tp, r, b = scene.spec.play
         pw = r - l
         ph = b - tp
         for i in range(self.RAIN_COUNT):

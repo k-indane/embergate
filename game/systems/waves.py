@@ -20,6 +20,8 @@ from ..entities.enemies import queue_spawn
 from ..entities.pickups import Coin, Heart, Rune
 from ..mathx import vadd, vsub, vunit, vscale
 
+import math
+
 PHASE_IDLE = "IDLE"
 PHASE_SPAWNING = "SPAWNING"
 PHASE_CLEARING = "CLEARING"
@@ -75,8 +77,7 @@ class WaveDirector:
             self.end_fade_t = config.END_FADE_TIME
             return
         p = g.player
-        if (p.pos[0] >= config.DOOR_TRIGGER_X
-                and config.DOOR_Y0 <= p.pos[1] <= config.DOOR_Y1):
+        if g.arena.door_through(p.pos):
             self.victory = True
             self.end_fade_t = config.END_FADE_TIME
             return
@@ -160,12 +161,31 @@ class WaveDirector:
 
     def _drop_heart(self):
         g = self.game
-        # Random pillar-adjacent point (§7.3): one pillar, offset toward
-        # the arena center.
-        px, py = g.rng.choice(config.PILLARS)
-        toward = vunit(vsub(config.CACHE_CENTER, (px, py)))
-        spot = vadd((px, py), vscale(toward, config.PILLAR_RADIUS + 18.0))
+        # A pillar-adjacent point when the room has circle cover, else a
+        # random spot biased to the outer ring; always offset toward the
+        # room centre and resolved clear of obstacles.
+        circles = g.arena.circles
+        if circles:
+            px, py = g.rng.choice(circles)[:2]
+        else:
+            l, t, r, b = g.arena.play
+            px = g.rng.uniform(l + 90.0, r - 90.0)
+            py = g.rng.uniform(t + 90.0, b - 90.0)
+        toward = vunit(vsub(g.arena.center, (px, py)))
+        spot = vadd((px, py), vscale(toward, 42.0))
         g.pickups.append(Heart(g.arena.resolve(spot, 8.0)))
+
+    def _spawn_runes(self):
+        """Three cache runes ring the room centre, seeded angles, each
+        resolved clear of obstacles (demo used fixed spots; generated
+        rooms place them procedurally)."""
+        g = self.game
+        cx, cy = g.arena.center
+        base = g.rng.uniform(0.0, 2.0 * math.pi)
+        for i, key in enumerate(RUNE_KEYS):
+            ang = base + i * 2.0 * math.pi / 3.0
+            spot = (cx + math.cos(ang) * 90.0, cy + math.sin(ang) * 90.0)
+            g.pickups.append(Rune(g.arena.resolve(spot, 8.0), key))
 
     def _wave3_clear(self):
         g = self.game
@@ -177,8 +197,7 @@ class WaveDirector:
                 g.stats["coins"] += pk.value
                 g.fx.burst(pk.pos, (255, 215, 0), 4, life=0.3)
         g.pickups = [pk for pk in g.pickups if pk.alive]
-        for spot, key in zip(config.RUNE_SPOTS, RUNE_KEYS):
-            g.pickups.append(Rune(spot, key))
+        self._spawn_runes()
         self.cache_active = True
         self.phase = PHASE_CACHE
 
@@ -188,20 +207,31 @@ class WaveDirector:
 
     def _tick_door(self, dt):
         g = self.game
-        door = g.arena.door
+        doors = g.arena.doors
         if self.door_delay_t > 0.0:
             self.door_delay_t -= dt
             if self.door_delay_t <= 0.0 and not self.door_opened:
-                door.open = True
+                for door in doors:
+                    door.open = True
                 self.door_opened = True
                 g.add_shake(*config.DOOR_SHAKE)
                 audio.play("door")
-        if door.open:
-            if door.anim < 1.0:
-                door.anim = min(1.0, door.anim + dt / config.DOOR_SLIDE_TIME)
+        if self.door_opened:
+            for door in doors:
+                if door.anim < 1.0:
+                    door.anim = min(
+                        1.0, door.anim + dt / config.DOOR_SLIDE_TIME)
             self.mote_t -= dt
             if self.mote_t <= 0.0:
                 self.mote_t = config.DOOR_MOTE_INTERVAL
-                cx = (door.x0 + door.x1) / 2.0
-                cy = (door.y0 + door.y1) / 2.0
-                g.fx.burst((cx, cy), config.PORTAL_CORE, 1, life=1.0)
+                l, t, r, b = g.arena.play
+                for door in doors:
+                    if door.side == "right":
+                        pos = (r - 8.0, door.center)
+                    elif door.side == "left":
+                        pos = (l + 8.0, door.center)
+                    elif door.side == "top":
+                        pos = (door.center, t + 8.0)
+                    else:
+                        pos = (door.center, b - 8.0)
+                    g.fx.burst(pos, config.PORTAL_CORE, 1, life=1.0)

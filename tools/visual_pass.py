@@ -23,7 +23,7 @@ import pygame
 from game import config
 from game.core import Game, State
 from game.entities import enemies as en
-from game.entities.pickups import Coin
+from game.entities.pickups import Coin, Rune
 from game.entities.projectiles import Projectile
 from game.systems import combat
 from game.systems.waves import PHASE_CLEARING
@@ -128,8 +128,11 @@ def scene_cache_runes(out):
     w.wave_start = g.stats["time"]
     w.phase = PHASE_CLEARING
     g.step()  # wave-3 clear -> runes spawn
-    g.player.pos = (560.0, 345.0)   # near the edge rune, not on it
-    g.input.mouse = (560.0, 300.0)  # hover -> label
+    # The cache spots are procedural: stand near the first rune and
+    # hover it so the label renders.
+    rune = next(pk for pk in g.pickups if isinstance(pk, Rune))
+    g.player.pos = (rune.pos[0] - 18.0, rune.pos[1] + 16.0)
+    g.input.mouse = rune.pos
     _save(g, out, "05_cache_runes")
     pygame.quit()
 
@@ -137,8 +140,8 @@ def scene_cache_runes(out):
 def scene_door_open(out):
     """§7.4 door mid-slide with warm light beyond + motes."""
     g = Game(headless=True, seed=7)
-    g.arena.door.open = True
-    g.arena.door.anim = 0.5
+    g.arena.doors[0].open = True
+    g.arena.doors[0].anim = 0.5
     g.waves.door_opened = True
     g.waves.cache_active = True
     g.player.pos = (1130.0, 360.0)

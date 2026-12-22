@@ -91,10 +91,12 @@ class Game:
         self.settings = settings_mod.clamp_all(
             self.pending_settings.snapshot())
         self.room_index = 0
-        self.arena = Arena()
-        # Night City room: the static kit is baked once per room load
-        # (spec §6); a procedural generator would emit a new RoomSpec.
-        self.scene = Scene(spec_from_config(seed_val))
+        # Room: one RoomSpec drives both the baked scene and the arena
+        # (doors, obstacles, play rect). M4 swaps spec_from_config for the
+        # dungeon generator; the spec interface is already procedural.
+        spec = spec_from_config(seed_val)
+        self.arena = Arena(spec)
+        self.scene = Scene(spec)
         self.scene.bake()
         self.atmos = Atmosphere()
         self.player = Player(game=self)
@@ -225,7 +227,8 @@ class Game:
             # all menu chrome are drawn inside ui.draw_menu.
             s.fill(config.BG_COLOR)
             self.scene.draw_static(s, 0, 0)
-            self.scene.draw_dynamic(s, 0, 0, self.menu_t, self.arena.door)
+            self.scene.draw_dynamic(s, 0, 0, self.menu_t,
+                                    self.arena.doors)
             self.atmos.draw(s, 0, 0, self.menu_t, self.scene)
             ui.draw_menu(self, s)
             return
@@ -235,8 +238,8 @@ class Game:
         # storefronts, cover, puddle neon masks — baked once, one blit.
         s.fill(config.BG_COLOR)
         self.scene.draw_static(s, ox, oy)
-        # (3) cover/prop dynamics: pillar lights, beacons, exit gate
-        self.scene.draw_dynamic(s, ox, oy, t, self.arena.door)
+        # (3) cover/prop dynamics: pillar lights, beacons, exit gates
+        self.scene.draw_dynamic(s, ox, oy, t, self.arena.doors)
         # Pickups: coins, hearts, runes (§7.3)
         render_pickups(self, s, (ox, oy))
         # Zones (flame telegraph, comet residue)

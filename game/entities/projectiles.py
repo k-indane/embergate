@@ -103,6 +103,7 @@ def ricochet_projectile(game, pr) -> None:
 
 def update_projectiles(game, dt) -> None:
     arena = game.arena
+    pl, pt, pr_, pb = arena.play
     for pr in game.projectiles:
         if not pr.alive:
             continue
@@ -110,8 +111,7 @@ def update_projectiles(game, dt) -> None:
         pr.pos = vadd(pr.pos, vscale(pr.vel, dt))
         pr.age += dt
         x, y = pr.pos
-        if (x < config.PLAY_LEFT or x > config.PLAY_RIGHT
-                or y < config.PLAY_TOP or y > config.PLAY_BOTTOM
+        if (x < pl or x > pr_ or y < pt or y > pb
                 or arena.circle_blocked(pr.pos, pr.radius)):
             pr.alive = False
             game.fx.burst(pr.pos, (255, 200, 120), 4, life=0.15)
