@@ -18,11 +18,13 @@ from ..mathx import (circles_overlap, vadd, vdot, vlength, vsub, vscale,
 
 
 def _player_damage_mult(game) -> float:
-    """Settings weapon-damage multiplier; 1.0 when no snapshot is attached."""
+    """Settings weapon-damage multiplier × run-long shop bonuses
+    (FORGE WHETSTONE); 1.0 when no snapshot is attached."""
+    bonus = float(getattr(game, "bonus_dmg_mult", 1.0) or 1.0)
     s = getattr(game, "settings", None)
     if s is None:
-        return 1.0
-    return float(getattr(s, "weapon_dmg_mult", 1.0))
+        return bonus
+    return float(getattr(s, "weapon_dmg_mult", 1.0)) * bonus
 
 
 def _enemy_damage_mult(game) -> float:

@@ -259,6 +259,28 @@ def _build(name):
     if name == "door":
         return _mix(_tone(45.0, 0.40, vol=0.42, attack=0.01, release=0.10),
                     _sweep_noise(0.20, 400.0, 150.0, vol=0.14))
+    # --- Supply post (shop) cues: FENCE-9 trades in synthesized coin ---
+    if name == "shop_open":
+        # vendor wake-up: two bright confirm blips
+        return _seq(_tone(880.0, 0.05, vol=0.20, attack=0.004, release=0.02),
+                    _tone(1320.0, 0.07, vol=0.20, attack=0.004,
+                          release=0.03), gap=0.06)
+    if name == "shop_close":
+        # panel folds away: one falling blip
+        return _tone(660.0, 0.06, vol=0.16, f1=440.0, attack=0.004,
+                     release=0.02)
+    if name == "shop_buy":
+        # coin clink under a confirm chime
+        return _seq(_tone(990.0, 0.05, vol=0.26, f1=1480.0, attack=0.002,
+                          release=0.012),
+                    _mix(_tone(1320.0, 0.10, vol=0.18, attack=0.005,
+                               release=0.05),
+                         _tone(1760.0, 0.10, vol=0.10, attack=0.005,
+                               release=0.06)), gap=0.05)
+    if name == "shop_deny":
+        # flat low double-buzz: not this runner's coin
+        return _seq(_tone(180.0, 0.07, "square", vol=0.14),
+                    _tone(140.0, 0.09, "square", vol=0.14), gap=0.06)
     if name == "hurt":
         sq = _tone(90.0, 0.15, "square", vol=0.5)
         sq = [math.tanh(2.2 * v) * 0.6 for v in sq]  # distortion

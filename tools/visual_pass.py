@@ -336,6 +336,47 @@ def scene_roster_parade(out):
     pygame.quit()
 
 
+def scene_supply_post(out):
+    """Supply post (shop room): FENCE-9's stall at the centre, doors
+    open, trade prompt up with the player in range, merchant line on
+    the plate."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    assert g.dungeon is not None
+    idx = next(i for i, n in enumerate(g.dungeon.nodes)
+               if n.kind == "shop")
+    g._load_room(idx, entry_side=None)
+    assert g.shop is not None
+    mx, my = g.shop.merchant_pos
+    g.player.pos = g.arena.resolve((mx - 105.0, my + 55.0),
+                                   g.player.radius)
+    g.input.mouse = (mx, my)
+    for _ in range(95):  # doors open (1.2 s) and start sliding
+        g.step()
+    g.shop.message_t = 2.5   # keep the plate readable in the frame
+    _save(g, out, "15_supply_post")
+    pygame.quit()
+
+
+def scene_trade_panel(out):
+    """The trade panel open over a supply post: six stock rows, coin
+    count, merchant line, controls hint."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    assert g.dungeon is not None
+    idx = next(i for i, n in enumerate(g.dungeon.nodes)
+               if n.kind == "shop")
+    g._load_room(idx, entry_side=None)
+    assert g.shop is not None
+    g.stats["coins"] = 142
+    g.stats["purchases"] = 2
+    g.state = State.SHOP
+    g.shop.opened = True
+    g.shop.message_t = 2.5
+    _save(g, out, "16_trade_panel")
+    pygame.quit()
+
+
 def main():
     ap = argparse.ArgumentParser(description="Render §11 verification frames")
     ap.add_argument("--out", default=None, help="PNG output directory")
@@ -358,6 +399,8 @@ def main():
     scene_transition(out)
     scene_run_end(out)
     scene_roster_parade(out)
+    scene_supply_post(out)
+    scene_trade_panel(out)
     print("visual pass complete:", out)
 
 

@@ -22,7 +22,7 @@ from .entities.pickups import update_pickups
 from .entities.player import Player, render as render_player
 from .entities.projectiles import update_projectiles
 from .mathx import Vec2
-from .systems import combat, ui
+from .systems import combat, shop as shop_mod, ui
 from .systems.atmosphere import Atmosphere
 from .systems.camera import Shake
 from .systems.encounters import boss_plan, final_plan, room_plan
@@ -36,6 +36,7 @@ class State(str, Enum):
     MENU = "MENU"  # pre-launch weapon select
     PLAY = "PLAY"
     PAUSE = "PAUSE"
+    SHOP = "SHOP"  # trade panel open at a supply post (sim frozen)
     END = "END"
 
 
@@ -112,6 +113,11 @@ class Game:
         self.gatekeeper = False
         self.shop = None
         self.cutscene = None
+        # Run-long purchase bonuses (supply posts): max HP and weapon
+        # damage. Reset per run by start_run; read by Player.max_hp and
+        # combat._player_damage_mult.
+        self.bonus_max_hp = 0.0
+        self.bonus_dmg_mult = 1.0
         spec = spec_from_config(seed_val)
         self.arena = Arena(spec)
         self.scene = Scene(spec)
@@ -153,6 +159,7 @@ class Game:
             "dodges": 0,
             "ricochets": 0,
             "coins": 0,
+            "purchases": 0,
             "time": 0.0,
             "weapons_used": set(),
             "kills_by_weapon": {w.name: 0 for w in config.WEAPONS},
@@ -216,6 +223,8 @@ class Game:
         self.transition_t = 0.0
         self._next_room = None
         self.runes = {"edge": 0, "haste": 0, "timing": 0}
+        self.bonus_max_hp = 0.0
+        self.bonus_dmg_mult = 1.0
         self.stats = {
             "kills": 0,
             "perfect_dodges": 0,
@@ -223,6 +232,7 @@ class Game:
             "dodges": 0,
             "ricochets": 0,
             "coins": 0,
+            "purchases": 0,
             "time": 0.0,
             "weapons_used": set(),
             "kills_by_weapon": {w.name: 0 for w in config.WEAPONS},
@@ -267,10 +277,15 @@ class Game:
             kind = "combat"
         self._visited_rooms.add(index)
         self.gatekeeper = (kind == "gatekeeper")
-        self.shop = None       # supply-post state is built in M2 wiring
+        self.shop = None
         self.arena = Arena(spec)
         self.scene = Scene(spec)
         self.scene.bake()
+        if kind == "shop" and self.dungeon is not None:
+            # Supply post: FENCE-9's stall at the room centre; the trade
+            # panel is player-driven (E in range), the sim never waits.
+            self.shop = shop_mod.make_shop(self, self.dungeon.number(index),
+                                           index)
         self.enemies = []
         self.portals = []
         self.projectiles = []
@@ -350,6 +365,15 @@ class Game:
 
     def step(self) -> None:
         """One fixed logic tick (STEP seconds of real time)."""
+        if self.state is State.SHOP:
+            # Trading freezes the sim clock entirely (the merchant
+            # waits); fx/camera keep ticking so the panel never looks
+            # dead, and edges clear so nothing latches into the resume.
+            self.fx.update(config.STEP)
+            self.camera.update(config.STEP)
+            self.input.clear_edges()
+            self.ticks += 1
+            return
         if self.transition_phase is not None:
             # Room-transition fade: entity sim is paused entirely.
             self._tick_transition()
@@ -382,6 +406,7 @@ class Game:
             update_pickups(self, dt)
             self.fx.update(dt)
             self.camera.update(dt)
+            shop_mod.update(self, dt)
             self.waves.update(dt)
             if self.waves.ended:
                 self.state = State.END
@@ -428,6 +453,10 @@ class Game:
         self.scene.draw_static(s, ox, oy)
         # (3) cover/prop dynamics: pillar lights, beacons, exit gates
         self.scene.draw_dynamic(s, ox, oy, t, self.arena.doors)
+        # Supply post (shop rooms): FENCE-9's stall — presentation only,
+        # no collision, drawn under entities like any floor prop.
+        if self.shop is not None:
+            shop_mod.render_merchant(self, s, (ox, oy))
         # Pickups: coins, hearts, runes (§7.3)
         render_pickups(self, s, (ox, oy))
         # Zones (flame telegraph, comet residue, Cinder scorch)
@@ -471,6 +500,10 @@ class Game:
             pygame.draw.circle(s, theme.lighten(pr.color, 0.6), (px, py),
                                max(1, r // 2))  # hot core
         render_player(self, s, (ox, oy))
+        # Supply-post message plate rides above entities (the player
+        # standing at the counter must not occlude the merchant).
+        if self.shop is not None:
+            shop_mod.render_merchant_plate(self, s, (ox, oy))
         # Floating text, particles, beams (§8.3)
         self.fx.render(s, (ox, oy))
         # (5) atmosphere: steam wisps, rain streaks, cables, vignette
@@ -482,6 +515,8 @@ class Game:
             ui.draw_hud(self, s)
             if self.state is State.PAUSE:
                 ui.draw_pause(self, s)
+            if self.state is State.SHOP:
+                shop_mod.render_overlay(self, s)
             if self.waves.end_fade_t > 0.0:
                 ui.draw_end_fade(self, s)
             if self.transition_phase is not None:
@@ -518,12 +553,26 @@ class Game:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    if self.state is State.PLAY:
+                    if self.state is State.SHOP:
+                        shop_mod.close(self)
+                        self.state = State.PLAY
+                    elif self.state is State.PLAY:
                         self.state = State.PAUSE
                     elif self.state is State.PAUSE:
                         self.state = State.PLAY
                     else:
                         self.running = False  # END/MENU: quit
+                elif (self.state is State.SHOP
+                        and event.key in (pygame.K_e, pygame.K_RETURN)):
+                    shop_mod.close(self)
+                    self.state = State.PLAY
+                elif (self.state is State.SHOP
+                        and event.key in (pygame.K_1, pygame.K_2,
+                                          pygame.K_3, pygame.K_4,
+                                          pygame.K_5, pygame.K_6)):
+                    shop_mod.buy(self, (pygame.K_1, pygame.K_2, pygame.K_3,
+                                        pygame.K_4, pygame.K_5,
+                                        pygame.K_6).index(event.key))
                 elif event.key == pygame.K_r and self.state in (State.END,
                                                                 State.PAUSE):
                     self.running = False
@@ -541,6 +590,12 @@ class Game:
                         self.input.dodge = True
                     elif event.key == pygame.K_SPACE:
                         self.input.ability = True
+                    elif event.key == pygame.K_e and self.shop is not None:
+                        # Supply post: E toggles the trade panel when
+                        # in range (try_interact no-ops elsewhere).
+                        if shop_mod.try_interact(self) and self.shop \
+                                is not None and self.shop.opened:
+                            self.state = State.SHOP
                     elif event.key == pygame.K_1:
                         self.input.switch_to = 0
                     elif event.key == pygame.K_2:
@@ -566,6 +621,10 @@ class Game:
                                 if ui.menu_start_rect().collidepoint(
                                         event.pos):
                                     self._menu_confirm()
+                    elif self.state is State.SHOP:
+                        row = shop_mod.row_hit(event.pos)
+                        if row is not None:
+                            shop_mod.buy(self, row)
                     elif (self.state is State.PAUSE
                             and ui.volume_slider_hit(event.pos)):
                         self._volume_drag = True

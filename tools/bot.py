@@ -29,6 +29,7 @@ from game.core import Game, State
 from game.entities import enemies as en
 from game.entities.pickups import Rune
 from game.mathx import vadd, vdist, vsub, vunit, vscale
+from game.systems import shop as shop_mod
 
 
 def _unit_toward(src, dst):
@@ -140,6 +141,27 @@ def _drive(g, state=None):
         return
     w = g.waves
 
+    # Supply post (shop room): FENCE-9 trades. The bot stocks up — the
+    # first tonic it can afford anywhere in the run (even at full HP,
+    # proving the coin economy under real play; the gate JSON reports
+    # purchases) — and buys again whenever it is hurt. Then it moves
+    # on; the post never gates progression (doors open on entry).
+    if g.shop is not None and state is not None:
+        tonic = g.shop.items[0]
+        hurt = p.hp < 0.55 * p.max_hp
+        key = ("shop_buy", g.room_index)
+        wants = (not state.get("shop_bought_ever")) or hurt
+        if not state.get(key, False) and wants \
+                and g.stats["coins"] >= tonic.cost:
+            if vdist(p.pos, g.shop.merchant_pos) \
+                    <= config.SHOP_INTERACT_RANGE - 10.0:
+                if shop_mod.buy(g, 0) == "bought":
+                    state["shop_bought_ever"] = True
+                state[key] = True
+                return
+            _walk_to(g, state, g.shop.merchant_pos, inp)
+            return
+
     # Cache phase: walk over a rune (instant pick, §7.3).
     if w.cache_active and not w.door_opened:
         runes = [pk for pk in g.pickups
@@ -247,6 +269,7 @@ def run_bot(seed=config.SEED, max_seconds=400.0, profile=None,
         "kills": st["kills"],
         "kills_by_weapon": dict(st["kills_by_weapon"]),
         "coins": st["coins"],
+        "purchases": st["purchases"],
         "perfect_dodges": st["perfect_dodges"],
         "hits_taken": st["hits_taken"],
         "dodges": st["dodges"],

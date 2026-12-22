@@ -25,3 +25,7 @@ def test_bot_full_run_easy_profile():
     assert result["rooms_total"] >= 4
     assert result["rooms_cleared"] == result["rooms_total"]
     assert result["time"] <= 900.0
+    # The supply-post economy must fire under real play: the bot stocks
+    # up at the first post it can afford, so purchases >= 1 proves the
+    # shop cannot drift the run silently (zero would mean unexercised).
+    assert result["purchases"] >= 1

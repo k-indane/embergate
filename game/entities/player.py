@@ -48,8 +48,12 @@ class Player:
 
     @property
     def max_hp(self) -> float:
-        """Settings-driven maximum health (HUD bar, heart cap)."""
-        return float(self._setting("player_hp", config.PLAYER_HP))
+        """Settings-driven maximum health (HUD bar, heart cap) plus any
+        run-long shop bonus (ASH PLATING)."""
+        bonus = 0.0
+        if self.game is not None:
+            bonus = float(getattr(self.game, "bonus_max_hp", 0.0) or 0.0)
+        return float(self._setting("player_hp", config.PLAYER_HP)) + bonus
 
     def _setting(self, key: str, fallback: float) -> float:
         """One settings field from the run snapshot; fallback when unset."""
