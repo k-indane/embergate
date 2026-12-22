@@ -146,6 +146,24 @@ def test_blade_heavy_aoe_and_cooldown():
     assert g.player.atk.current.kind == "heavy"
 
 
+def test_blade_heavy_ring_includes_enemy_radius():
+    # The spin ring is radius + target radius. Perpendicular to the aim at
+    # 96 px the heavy connects (84 + 13 = 97); at 98 px it does not. The
+    # lunge travels along the aim, so the perpendicular distance only
+    # grows during active and the boundary stays clean.
+    g = make_game()
+    switch_weapon(g, 1)
+    inside = DummyTarget((200.0, 264.0), hp=100.0)   # 96 px above start
+    outside = DummyTarget((200.0, 262.0), hp=100.0)  # 98 px
+    g.enemies.extend([inside, outside])
+    g.input.mouse = (600.0, 360.0)
+    g.input.heavy = True
+    g.step()
+    step_until(g, lambda g: inside.hp < 100.0, 60)
+    assert abs(inside.hp - 70.0) < 1e-6  # 30 damage
+    assert outside.hp == 100.0
+
+
 def test_repeater_heavy_scattershot():
     # Close burst (§4.1): dummy 80 px ahead takes 5 of 7 pellets (hit window
     # r13+r4 = 17; perp 0/7/14 for 0/±5/±10 deg, ±15 deg misses at 20.7).
