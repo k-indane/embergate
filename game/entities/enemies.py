@@ -333,6 +333,13 @@ class Enemy:
                               config.ENEMY_SEPARATION_DECAY)
         self.sep_vel = clamp_len(self.sep_vel, 220.0)
 
+    def _dash_blocked(self, prev, speed):
+        """True when a committed dash moved less than half its expected
+        step this tick: a charge or lunge ran into a wall or pillar."""
+        want = vlength(vscale(self.locked_dir, speed * config.STEP))
+        advance = vdot(vsub(self.pos, prev), self.locked_dir)
+        return want > 0.5 and advance < want * 0.5
+
     # --- hooks overridden per kind ---
 
     def _steer(self, game, dt):
@@ -642,7 +649,7 @@ class IronAcolyte(Enemy):
             self._physics(game, dt)
             self._dash_contact(game, prev, config.ACOL_CHARGE_DAMAGE,
                                config.ACOL_CHARGE_KB)
-            if self._wall_blocked(prev):
+            if self._dash_blocked(prev, config.ACOL_CHARGE_SPEED):
                 self._charge_wall_stop(game)
             elif self.state_t >= self.active_total:
                 self._enter_recover(game, config.ACOL_CHARGE_END_RECOVER)
@@ -673,12 +680,6 @@ class IronAcolyte(Enemy):
             self.hit_done = True
             combat.damage_player(game, damage, kb_dir=self.locked_dir,
                                  owner=self, knockback=knockback)
-
-    def _wall_blocked(self, prev):
-        want = vlength(vscale(self.locked_dir,
-                              config.ACOL_CHARGE_SPEED * config.STEP))
-        advance = vdot(vsub(self.pos, prev), self.locked_dir)
-        return want > 0.5 and advance < want * 0.5
 
     def _charge_wall_stop(self, game):
         self.vel = (0.0, 0.0)
@@ -782,7 +783,7 @@ class Stalker(Enemy):
         prev = self.pos
         self._physics(game, dt)
         self._lunge_contact(game, prev)
-        blocked = self._lunge_blocked(prev)
+        blocked = self._dash_blocked(prev, config.STALK_LUNGE_SPEED)
         if self.state_t >= self.active_total or blocked:
             self._enter_recover(game, config.STALK_LUNGE_RECOVER)
 
@@ -797,12 +798,6 @@ class Stalker(Enemy):
             combat.damage_player(game, config.STALK_LUNGE_DAMAGE,
                                  kb_dir=self.locked_dir, owner=self,
                                  knockback=config.STALK_LUNGE_KB)
-
-    def _lunge_blocked(self, prev):
-        want = vlength(vscale(self.locked_dir,
-                              config.STALK_LUNGE_SPEED * config.STEP))
-        advance = vdot(vsub(self.pos, prev), self.locked_dir)
-        return want > 0.5 and advance < want * 0.5
 
     # --- evade: hop off closing player projectiles ---
 
