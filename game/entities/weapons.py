@@ -232,45 +232,40 @@ class AttackExecutor:
             return
         w = config.WEAPONS[c.weapon]
         hit = self._hitdef(w, c)
+        if hit.shape not in ("sector", "rect", "spin", "dash"):
+            return  # projectile/chain/ground/comet/blink resolve at active start
         g, p = self.game, self.p
+        # One enemy sweep per active hit; the shape picks the geometry
+        # test (_shape_hit) and the damage arguments.
+        dash = hit.shape == "dash"
+        a = c.prev_pos if c.prev_pos is not None else p.pos
+        facing = (math.cos(p.aim), math.sin(p.aim))
+        effects = () if dash else parse_effects(hit.effect)
+        heavy = hit.shape == "spin"
+        for e in g.enemies:
+            if not e.alive or e.eid in c.hit_targets:
+                continue
+            if not self._shape_hit(hit, e, a):
+                continue
+            c.hit_targets.add(e.eid)
+            kb_dir = facing if dash else vsub(e.pos, p.pos)
+            combat.hit_enemy(g, e, hit.damage, kb_dir, hit.knockback,
+                             effects, heavy=heavy, weapon=w.name)
+
+    def _shape_hit(self, hit, e, a) -> bool:
+        """Geometry test for one enemy against the active hit shape.
+        `a` is the dash path origin (prev_pos, or the player when unset)."""
+        p = self.p
         if hit.shape == "sector":
-            for e in g.enemies:
-                if not e.alive or e.eid in c.hit_targets:
-                    continue
-                if sector_overlap(p.pos, p.aim, hit.radius, hit.arc_deg,
-                                  hit.inner, e.pos):
-                    c.hit_targets.add(e.eid)
-                    combat.hit_enemy(g, e, hit.damage, vsub(e.pos, p.pos),
-                                     hit.knockback, parse_effects(hit.effect),
-                                     weapon=w.name)
-        elif hit.shape == "rect":
-            for e in g.enemies:
-                if not e.alive or e.eid in c.hit_targets:
-                    continue
-                if rect_overlap(p.pos, p.aim, hit.length, hit.half_width, e.pos):
-                    c.hit_targets.add(e.eid)
-                    combat.hit_enemy(g, e, hit.damage, vsub(e.pos, p.pos),
-                                     hit.knockback, parse_effects(hit.effect),
-                                     weapon=w.name)
-        elif hit.shape == "spin":
-            for e in g.enemies:
-                if not e.alive or e.eid in c.hit_targets:
-                    continue
-                if vdist(p.pos, e.pos) <= hit.radius + e.radius:
-                    c.hit_targets.add(e.eid)
-                    combat.hit_enemy(g, e, hit.damage, vsub(e.pos, p.pos),
-                                     hit.knockback, parse_effects(hit.effect),
-                                     heavy=True, weapon=w.name)
-        elif hit.shape == "dash":
-            a = c.prev_pos if c.prev_pos is not None else p.pos
-            facing = (math.cos(p.aim), math.sin(p.aim))
-            for e in g.enemies:
-                if not e.alive or e.eid in c.hit_targets:
-                    continue
-                if point_seg_dist(e.pos, a, p.pos) <= hit.radius:
-                    c.hit_targets.add(e.eid)
-                    combat.hit_enemy(g, e, hit.damage, facing, hit.knockback,
-                                     (), weapon=w.name)
+            return sector_overlap(p.pos, p.aim, hit.radius, hit.arc_deg,
+                                  hit.inner, e.pos)
+        if hit.shape == "rect":
+            return rect_overlap(p.pos, p.aim, hit.length, hit.half_width,
+                                e.pos)
+        if hit.shape == "spin":
+            return vdist(p.pos, e.pos) <= hit.radius + e.radius
+        # dash
+        return point_seg_dist(e.pos, a, p.pos) <= hit.radius
 
     # --- Active-start effects ---
 
