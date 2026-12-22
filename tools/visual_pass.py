@@ -168,6 +168,144 @@ def scene_end_screen(out):
     pygame.quit()
 
 
+# --- full-game scenes (docs/PLAN_FULL_GAME.md §7) ----------------------------
+
+def _spawn_showcase(g, kinds, points):
+    """Materialize a few showcase enemies at the room's spawn points."""
+    for kind, pt in zip(kinds, points):
+        en.spawn_enemy(g, kind, pt)
+    for _ in range(30):  # let them leave SPAWN and settle
+        g.step()
+
+
+def scene_generated_room_a(out):
+    """Dungeon room 1 mid-fight: room counter HUD, generated cover."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    pts = g.dungeon.node(0).spec.spawn_points
+    _spawn_showcase(g, ("stalker", "hexcaller", "acolyte"), pts[:3])
+    g.input.mouse = (g.arena.center[0] + 120.0, g.arena.center[1])
+    _save(g, out, "08_generated_room_a")
+    pygame.quit()
+
+
+def scene_generated_room_b(out):
+    """A different dungeon room (size/theme/cover differ)."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    # Pick a node whose theme differs from room 0 when one exists.
+    idx = 1
+    for i, node in enumerate(g.dungeon.nodes):
+        if node.spec.theme != g.dungeon.node(0).spec.theme:
+            idx = i
+            break
+    g._load_room(idx, entry_side=None)
+    pts = g.dungeon.node(idx).spec.spawn_points
+    _spawn_showcase(g, ("acolyte", "stalker"), pts[:2])
+    _save(g, out, "09_generated_room_b")
+    pygame.quit()
+
+
+def scene_boss_room(out):
+    """The Warden in the final room: boss bar, aura, FINAL ROOM label."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    end = g.dungeon.end
+    g._load_room(end, entry_side=None)
+    cx, cy = g.arena.center
+    en.spawn_enemy(g, "warden", (cx + 160.0, cy))
+    en.spawn_enemy(g, "stalker", (cx - 220.0, cy + 120.0))
+    g.player.pos = (cx - 60.0, cy)
+    g.input.mouse = (cx + 160.0, cy)
+    for _ in range(40):  # Warden leaves SPAWN, aura pulse visible
+        g.step()
+    _save(g, out, "10_boss_room")
+    pygame.quit()
+
+
+def scene_nonright_door(out):
+    """A non-right door mid-slide with warm spill (any-side doors)."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    # Find a room with a left/top/bottom door.
+    idx, side = None, None
+    for i, node in enumerate(g.dungeon.nodes):
+        for d in node.spec.doors:
+            if d.side != "right":
+                idx, side = i, d
+                break
+        if idx is not None:
+            break
+    if idx is None:
+        idx, side = 0, g.dungeon.node(0).spec.doors[0]
+    g._load_room(idx, entry_side=None)
+    door = next(d for d in g.arena.doors if d.side == side.side)
+    door.open = True
+    door.anim = 0.5
+    g.waves.door_opened = True
+    g.waves.cache_active = True
+    l, t, r, b = g.arena.play
+    if side.side == "left":
+        g.player.pos = (l + 90.0, door.center)
+    elif side.side == "right":
+        g.player.pos = (r - 90.0, door.center)
+    elif side.side == "top":
+        g.player.pos = (door.center, t + 90.0)
+    else:
+        g.player.pos = (door.center, b - 90.0)
+    g.fx.burst((door.center, t if side.side == "top" else b),
+               config.PORTAL_CORE, 3, life=1.0)
+    _save(g, out, "11_nonright_door_open")
+    pygame.quit()
+
+
+def scene_transition(out):
+    """Room-transition fade mid-point (black out between rooms)."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    door = g.arena.doors[0]
+    for d in g.arena.doors:
+        d.open = True
+        d.anim = 1.0
+    l, t, r, b = g.arena.play
+    if door.side == "right":
+        g.player.pos = (r + 8.0, door.center)
+    elif door.side == "left":
+        g.player.pos = (l - 8.0, door.center)
+    elif door.side == "top":
+        g.player.pos = (door.center, t - 8.0)
+    else:
+        g.player.pos = (door.center, b + 8.0)
+    g.step()  # trigger fires -> transition "out"
+    # Step to ~mid-fade.
+    half = int(config.ROOM_FADE_TIME / config.STEP / 2)
+    for _ in range(max(1, half)):
+        if g.transition_phase != "out":
+            break
+        g.step()
+    _save(g, out, "12_transition_fade")
+    pygame.quit()
+
+
+def scene_run_end(out):
+    """Full-run victory end screen: RUN COMPLETE + rooms + grade."""
+    g = Game(headless=True, seed=7, auto_waves=True)
+    g.start_run()
+    total = len(g.dungeon.nodes)
+    g.rooms_cleared = total
+    g.stats.update({
+        "time": 168.4, "kills": 34, "coins": 142, "perfect_dodges": 6,
+        "hits_taken": 2,
+        "kills_by_weapon": {"Repeater": 22, "Ember Blade": 8,
+                            "Arcane Focus": 4},
+        "weapons_used": {"Repeater", "Ember Blade", "Arcane Focus"},
+    })
+    g.state = State.END
+    g.waves.victory = True
+    _save(g, out, "13_run_end_screen")
+    pygame.quit()
+
+
 def main():
     ap = argparse.ArgumentParser(description="Render §11 verification frames")
     ap.add_argument("--out", default=None, help="PNG output directory")
@@ -183,6 +321,12 @@ def main():
     scene_cache_runes(out)
     scene_door_open(out)
     scene_end_screen(out)
+    scene_generated_room_a(out)
+    scene_generated_room_b(out)
+    scene_boss_room(out)
+    scene_nonright_door(out)
+    scene_transition(out)
+    scene_run_end(out)
     print("visual pass complete:", out)
 
 

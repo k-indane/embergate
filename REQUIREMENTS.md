@@ -61,3 +61,34 @@ The operator asked for a pre-launch weapon-select menu. At least two
 non-default weapons must be selectable, including one melee and one mage
 weapon. The menu sets the starting weapon; in-run switching (1/2/3, wheel)
 is unchanged. Implemented with all three weapons on the card screen.
+
+## Full-game addendum (2026-12-21)
+
+The operator then asked to expand the demo into the full game. This
+supersedes the "one room" scope above (and the out-of-scope note about
+multiple rooms). New contract:
+
+1. Procedurally generated rooms on every run: a connected map of rooms
+   (default 6, slider 4-8) linking through doors on any wall —
+   top/left/right/bottom, not just left-to-right. Some rooms have
+   2-4 doors. Level design in the spirit of Cult of the Lamb's room
+   graphs: a walked tree with side branches, not a straight corridor.
+2. Every element of every room is procedurally generated: size, theme,
+   obstacles, floor dressing, spawn points, enemy count and placement.
+   Each run feels different; same seed + same settings reproduces a run
+   exactly (determinism preserved).
+3. Gradual difficulty: enemy count grows per room, composition shifts
+   with depth, elites appear from room 2, and a status ramp scales
+   enemy HP/damage with room index.
+4. The final room is a skill check: the Warden boss (enrage phase at
+   50% HP) plus adds. Clearing it and walking out ends the run.
+5. Pre-run settings: a slider panel on the weapon-select screen for
+   every major tunable — room generation, enemy counts, difficulty
+   progression, weapon damage, enemy damage, player stats. Values
+   persist across restarts within the session; R resets to defaults.
+6. The demo's proven core is unchanged: controls, weapons, dodge/
+   riposte/ricochet, enemy archetypes, game feel, determinism,
+   procedural art, synthesized audio.
+
+Build contract and milestones: [docs/PLAN_FULL_GAME.md](docs/PLAN_FULL_GAME.md).
+Design: [docs/FULL_GAME_DESIGN.md](docs/FULL_GAME_DESIGN.md).

@@ -1,11 +1,14 @@
-# EMBERGATE — Trial Room
+# EMBERGATE — Full Game
 
-A top-down 2D action roguelite demo inspired by Ember Knights. One
-rain-slicked Night City street block (SEC-04), three waves, three
-weapons, one door out. Python + pygame-ce with procedural art and
-runtime-synthesized audio only — the repo is self-contained. The street
-theme kit (modular floor/perimeter/prop modules, baked-room rendering)
-is documented in [docs/THEME_NIGHT_CITY.md](docs/THEME_NIGHT_CITY.md).
+A top-down 2D action roguelite inspired by Ember Knights. Clear a
+procedurally generated dungeon — a map of 4-8 connected rooms with
+doors on any wall — through gradual difficulty, elite enemies, and a
+Warden boss skill check in the final room. Python + pygame-ce with
+procedural art and runtime-synthesized audio only — the repo is
+self-contained. The street theme kit (modular floor/perimeter/prop
+modules, baked-room rendering) is documented in
+[docs/THEME_NIGHT_CITY.md](docs/THEME_NIGHT_CITY.md); the full-game
+design is in [docs/FULL_GAME_DESIGN.md](docs/FULL_GAME_DESIGN.md).
 
 The core verb is the **dodge**: every enemy attack is long, committed,
 and telegraphed. Dodge *through* one and you get i-frames, slow-mo, a
@@ -24,7 +27,9 @@ python -m venv .venv
 ```
 
 Windows 11. The `EMBERGATE_SEED` env var overrides the run seed
-(default 7; restarts are deterministic).
+(default 7). Every restart advances the run number (seed + n), so
+consecutive runs generate different dungeons while the first run
+reproduces the seed exactly.
 
 ## Controls
 
@@ -37,9 +42,12 @@ Windows 11. The `EMBERGATE_SEED` env var overrides the run seed
 | Shift | Dodge (i-frames for the full 0.18 s dash) |
 | Space | Weapon ability (menu: start) |
 | 1 / 2 / 3, wheel | Switch weapon (menu: 1-3 select) |
+| Tab | Menu: toggle weapon cards / settings sliders |
+| Up / Down | Menu: pick a slider row |
+| Left / Right | Menu: adjust the picked slider |
 | Enter | Start the run (menu) |
 | Esc | Pause (resume) · quit at the menu and end screen |
-| R | Restart (end screen, pause) |
+| R | Restart (end screen, pause) · reset sliders to defaults (menu) |
 | Q | Quit (pause) |
 | M | Toggle ambient drone |
 
@@ -56,23 +64,37 @@ it with the Comet (×1.25).
 
 ## The run
 
-The demo boots to a weapon-select screen — pick Repeater, Ember Blade, or
-Arcane Focus and the run starts with it equipped; all three stay
-switchable in-run.
+The menu boots to a weapon-select screen — pick Repeater, Ember Blade,
+or Arcane Focus — and TAB opens the **settings panel**: sliders for
+room count, generation density, enemy counts and growth, elite chance,
+boss power, difficulty ramp, HP/damage multipliers and player stats.
+Tune the run before you start; values persist across restarts, R
+resets them.
 
-Wave 1 teaches lunge dodging → wave 2 teaches charge reading → wave 3 is
-swarm control. Clear it, choose one of three runes (Edge / Haste /
-Timing) from the Ember Cache, walk through the opened door, and get
-graded — S demands ≤ 210 s and ≤ 2 hits taken.
+Each run generates a dungeon: a walked room graph (default 6 rooms,
+slider 4-8) with doors on any wall — some rooms have 2-4. Every room
+is generated fresh: size, theme (street / night market / transit /
+foundry), obstacles, floor dressing, spawn points, and its enemy plan
+(count grows per room, composition shifts with depth, elites appear
+from room 2). Clear a room's waves, choose one of three runes from the
+Ember Cache (runes stack, up to level 3), and walk through any open
+door to the next room.
+
+The final room is the skill check: **the Warden** — an oversized,
+telegraphed bruiser that enrages at half health. Beat it, walk out,
+and get graded (S demands ≤ 45 s per room and ≤ 2 hits taken).
 
 ## Verify
 
 ```bash
 .venv/Scripts/python -m pytest tests/ -q              # headless test suite
 .venv/Scripts/python tools/bot.py                     # autopilot → stats JSON
-.venv/Scripts/python tools/visual_pass.py --out DIR   # 7 §11 frames → PNGs
+.venv/Scripts/python tools/bot.py --full --easy       # whole-dungeon victory gate
+.venv/Scripts/python tools/visual_pass.py --out DIR   # 13 frames → PNGs
 ```
 
-Contract: [REQUIREMENTS.md](REQUIREMENTS.md). Full spec:
+Contract: [REQUIREMENTS.md](REQUIREMENTS.md) (full-game addendum).
+Build history: [docs/PLAN_FULL_GAME.md](docs/PLAN_FULL_GAME.md).
+Design: [docs/FULL_GAME_DESIGN.md](docs/FULL_GAME_DESIGN.md) and
 [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) (arena-run provenance in
 `docs/arena/`).
