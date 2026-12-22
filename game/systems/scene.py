@@ -290,27 +290,113 @@ def floor_decals(s, play, rng):
     return None  # vents are placed explicitly by Scene.bake
 
 
+def floor_detail(s, play, rng):
+    """Subtle street wear baked into the asphalt: tyre scuffs, oil sheen,
+    scattered debris, and gutter-water sheen. All flat and walkable, and
+    placement is biased to the outer ring so the combat centre stays
+    clean. Draws only from the rng it is handed (a dedicated stream from
+    the caller), so the shared decoration stream is untouched.
+    """
+    l, t, r, b = play
+    pw, ph = r - l, b - t
+    cx, cy = (l + r) / 2.0, (t + b) / 2.0
+
+    def edge_point():
+        """A point in the outer ring, keeping the centre clear."""
+        px, py = cx, cy
+        for _ in range(20):
+            px = rng.uniform(l + 18, r - 18)
+            py = rng.uniform(t + 18, b - 18)
+            if max(abs(px - cx) / (pw / 2), abs(py - cy) / (ph / 2)) > 0.58:
+                break
+        return px, py
+
+    for _ in range(3):  # tyre scuff arcs
+        px, py = edge_point()
+        a0 = rng.uniform(0, 2 * math.pi)
+        rad = rng.uniform(46, 96)
+        pts = [(px + math.cos(a0 + i * 0.15) * rad,
+                py + math.sin(a0 + i * 0.15) * rad * 0.45) for i in range(8)]
+        col = theme.mix(theme.ASPHALT_DEEP, (0, 0, 0), 0.4)
+        pygame.draw.lines(s, col, False,
+                          [(int(a), int(q)) for a, q in pts], 3)
+
+    for _ in range(3):  # oil sheen pools (dark + faint cool rim)
+        px, py = edge_point()
+        rw, rh = rng.uniform(16, 30), rng.uniform(8, 15)
+        pygame.draw.ellipse(s, (12, 15, 20), (px - rw, py - rh, rw * 2, rh * 2))
+        pygame.draw.ellipse(
+            s, theme.mix((12, 15, 20), (72, 92, 122), 0.22),
+            (px - rw, py - rh, rw * 2, rh * 2), 1)
+
+    for _ in range(10):  # debris: caps, wrapper scrap, pebbles
+        px, py = edge_point()
+        k = rng.random()
+        if k < 0.4:
+            col = rng.choice([(150, 62, 52), (62, 110, 150), (150, 132, 62)])
+            pygame.draw.circle(s, col, (int(px), int(py)), 2)
+            pygame.draw.circle(s, theme.mix(col, (0, 0, 0), 0.45),
+                               (int(px), int(py)), 2, 1)
+        elif k < 0.72:
+            col = rng.choice([(118, 122, 128), (88, 94, 102)])
+            pygame.draw.polygon(s, col, [(px, py), (px + 4, py + 1),
+                                         (px + 3, py + 3), (px + 1, py + 2)])
+        else:
+            pygame.draw.circle(s, (54, 60, 66), (int(px), int(py)), 1)
+
+    cw = 8  # gutter-water sheen streaks along the top/bottom gutters
+    sheen = theme.mix(theme.GUTTER, (66, 86, 108), 0.35)
+    for _ in range(5):
+        gx = rng.uniform(l + 40, r - 60)
+        pygame.draw.line(s, sheen, (gx, t + cw - 2),
+                         (gx + rng.uniform(6, 14), t + cw - 2), 1)
+    for _ in range(5):
+        gx = rng.uniform(l + 40, r - 60)
+        pygame.draw.line(s, sheen, (gx, b - cw + 2),
+                         (gx + rng.uniform(6, 14), b - cw + 2), 1)
+
+
 # --- Perimeter wall kit (spec §2) -------------------------------------------
 
 def wall_band(s, rect, horizontal, rng):
     """Corrugated, rust-streaked building wall behind a street band.
 
     Deliberately darker than the walkable asphalt so the street/building
-    boundary reads instantly (figure-ground rule, spec §1).
+    boundary reads instantly (figure-ground rule, spec §1). Structural
+    panel seams, rivets, weathering stains, and hairline cracks add
+    background depth in the stretches between storefronts. The seams and
+    rivets are at fixed positions and the stains/cracks draw from a local
+    RNG keyed to the band geometry, so the shared decoration stream (and
+    every downstream kit function) is left untouched.
     """
     x, y, w, h = rect
     base = (18, 21, 27) if horizontal else (16, 19, 24)
     pygame.draw.rect(s, base, rect)
     rib_a = theme.mix(base, (255, 255, 255), 0.10)
     rib_b = theme.mix(base, (0, 0, 0), 0.25)
+    seam = theme.mix(base, (0, 0, 0), 0.5)
+    seam_hi = theme.mix(base, (255, 255, 255), 0.08)
+    riv = theme.mix(base, (255, 255, 255), 0.24)
     if horizontal:
         for rx in range(x + 3, x + w, 7):
             pygame.draw.line(s, rib_a, (rx, y), (rx, y + h - 1), 1)
             pygame.draw.line(s, rib_b, (rx + 1, y), (rx + 1, y + h - 1), 1)
+        for sx in range(x + 52, x + w - 8, 96):  # panel seams + rivets
+            pygame.draw.line(s, seam, (sx, y + 1), (sx, y + h - 2), 2)
+            pygame.draw.line(s, seam_hi, (sx + 2, y + 1),
+                             (sx + 2, y + h - 2), 1)
+            for ry in range(y + 7, y + h - 5, 13):
+                pygame.draw.circle(s, riv, (sx + 1, ry), 1)
     else:
         for ry in range(y + 3, y + h, 7):
             pygame.draw.line(s, rib_a, (x, ry), (x + w - 1, ry), 1)
             pygame.draw.line(s, rib_b, (x, ry + 1), (x + w - 1, ry + 1), 1)
+        for sy in range(y + 52, y + h - 8, 96):  # panel seams + rivets
+            pygame.draw.line(s, seam, (x + 1, sy), (x + w - 2, sy), 2)
+            pygame.draw.line(s, seam_hi, (x + 1, sy + 2),
+                             (x + w - 2, sy + 2), 1)
+            for rx in range(x + 7, x + w - 5, 13):
+                pygame.draw.circle(s, riv, (rx, sy + 1), 1)
     for _ in range(11):  # rust streaks
         if horizontal:
             rx = rng.uniform(x, x + w - 5)
@@ -324,6 +410,26 @@ def wall_band(s, rect, horizontal, rng):
                                 rng.uniform(2, 5))
         pygame.draw.rect(s, theme.mix(base, theme.RUST, rng.uniform(0.4, 0.8)),
                          rect2)
+    # weathering + cracks: local RNG so the shared stream is undisturbed
+    wrng = random.Random((int(x) * 7349 + int(y) * 911
+                          + int(w) * 31 + int(h) * 23) & 0x7FFFFFFF)
+    for _ in range(4):  # damp / rust stains
+        sx = wrng.uniform(x, x + w - 20)
+        sy = wrng.uniform(y, y + h - 14)
+        col = theme.mix(base, (0, 0, 0), wrng.uniform(0.28, 0.48))
+        pygame.draw.ellipse(s, col, (sx, sy, wrng.uniform(10, 22),
+                                     wrng.uniform(6, 12)))
+    for _ in range(3):  # hairline cracks
+        px = wrng.uniform(x + 12, x + w - 12)
+        py = wrng.uniform(y + 5, y + h - 5)
+        pts = [(px, py)]
+        ang = wrng.uniform(0, 2 * math.pi)
+        for _ in range(wrng.randint(2, 4)):
+            ang += wrng.uniform(-0.8, 0.8)
+            pts.append((pts[-1][0] + math.cos(ang) * wrng.uniform(6, 15),
+                        pts[-1][1] + math.sin(ang) * wrng.uniform(6, 15)))
+        pygame.draw.lines(s, theme.mix(base, (0, 0, 0), 0.55), False,
+                          [(int(a), int(q)) for a, q in pts], 1)
     # baseboard where the band meets the street
     pygame.draw.rect(s, (13, 16, 21), rect, 2)
 
@@ -741,6 +847,9 @@ class Scene:
                           ((660, 120), theme.NEON_PINK)):
             puddle(s, pos, rng, neon)
         floor_decals(s, play, rng)
+        # street wear on its own stream: the shared decoration rng is left
+        # untouched so the reviewed baseline decoration stays identical
+        floor_detail(s, play, random.Random(spec.seed ^ 0x1D3B3B3B))
         for vx, vy in ((250, 630), (1010, 590), (170, 330)):
             self._vent_grate(s, (vx, vy))
             self.vents.append((vx, vy))
