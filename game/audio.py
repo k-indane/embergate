@@ -26,6 +26,15 @@ CUE_NAMES = (
     "charge_scrape", "charge_thud", "comet_wind", "comet_impact",
     "burn_tick", "coin", "heart", "wave_clear", "rune", "door", "hurt",
     "drone",
+    # Roster expansion: per-kind voice trills (played on materialization
+    # and when a taunt caption lands) + the new attack cues.
+    "voice_stalker", "voice_hexcaller", "voice_acolyte", "voice_warden",
+    "voice_cinder", "voice_bulwark", "voice_siphon", "voice_splitter",
+    "voice_shardling", "voice_hookline", "voice_deadbolt", "voice_nexus",
+    "cinder_fuse", "cinder_boom", "bulwark_shove", "siphon_drain",
+    "siphon_beam", "hookline_ratchet", "hookline_bash", "hookline_thud",
+    "deadbolt_scope", "deadbolt_shot", "nexus_zap", "nexus_summon",
+    "splitter_lash", "shardling_nip",
 )
 
 _rng = random.Random(20261221)
@@ -164,6 +173,22 @@ def _mix(*layers):
     return out
 
 
+def _seq(*parts, gap=0.03):
+    """Concatenate segments with `gap` seconds of silence between them.
+
+    The voice-trill building block: each enemy kind's signature motif is
+    a short sequence of blips/tones, so personalities read in the mix
+    the same way they read in the taunt captions.
+    """
+    out = []
+    sil = [0.0] * _n(gap)
+    for i, part in enumerate(parts):
+        out.extend(part)
+        if gap > 0.0 and i < len(parts) - 1:
+            out.extend(sil)
+    return out
+
+
 def _to_bytes(x):
     buf = array.array("h")
     for v in x:
@@ -248,6 +273,117 @@ def _build(name):
                  + math.sin(2.0 * math.pi * 110.3 * t) * 0.035)
             out.append(s * lfo)
         return out
+    # --- Roster voices: one signature trill per enemy kind. Played when
+    # the kind materializes and again when a taunt caption lands. ---
+    if name == "voice_stalker":
+        # insect chitter: three quick square ticks
+        return _seq(_tone(1250.0, 0.030, "square", vol=0.14),
+                    _tone(1650.0, 0.030, "square", vol=0.14),
+                    _tone(1050.0, 0.045, "square", vol=0.12), gap=0.014)
+    if name == "voice_hexcaller":
+        # airy two-note shimmer, soft attack and long-ish release
+        return _seq(_tone(660.0, 0.07, vol=0.13, attack=0.02, release=0.04),
+                    _tone(990.0, 0.10, vol=0.11, attack=0.03, release=0.06),
+                    gap=0.035)
+    if name == "voice_acolyte":
+        # low foundry horn blast with a thump under it
+        return _mix(_tone(110.0, 0.14, "saw", vol=0.20, f1=88.0),
+                    _noise(0.05, vol=0.07, lp=500.0))
+    if name == "voice_warden":
+        # deep two-tone gong; the boss does not chirp, it tolls
+        return _mix(_tone(65.0, 0.30, vol=0.26, attack=0.01, release=0.14),
+                    _tone(98.0, 0.30, vol=0.10, attack=0.01, release=0.18))
+    if name == "voice_cinder":
+        # ignition sizzle: rising noise sweep under a rising tone
+        return _mix(_sweep_noise(0.16, 500.0, 3200.0, vol=0.12),
+                    _tone(320.0, 0.16, vol=0.09, f1=880.0, attack=0.02))
+    if name == "voice_bulwark":
+        # double metallic clank, like a riot shield being shouldered
+        clank = _mix(_tone(240.0, 0.04, "square", vol=0.13),
+                     _noise(0.03, vol=0.10, lp=1200.0))
+        return _seq(clank, clank, gap=0.06)
+    if name == "voice_siphon":
+        # descending slur — a wet, needy little "may I?"
+        return _seq(_tone(740.0, 0.05, vol=0.12),
+                    _tone(560.0, 0.05, vol=0.12),
+                    _tone(390.0, 0.09, vol=0.11, release=0.05), gap=0.012)
+    if name == "voice_splitter":
+        # four-note giggle blip
+        return _seq(*[_tone(f, 0.022, "square", vol=0.11)
+                      for f in (900.0, 1150.0, 980.0, 1300.0)], gap=0.010)
+    if name == "voice_shardling":
+        # tiny double squeak
+        return _seq(_tone(1500.0, 0.025, "square", vol=0.09),
+                    _tone(1900.0, 0.022, "square", vol=0.08), gap=0.012)
+    if name == "voice_hookline":
+        # ratchet climb: four square steps up
+        return _seq(*[_tone(f, 0.030, "square", vol=0.12)
+                      for f in (420.0, 560.0, 720.0, 900.0)], gap=0.016)
+    if name == "voice_deadbolt":
+        # scope ping + confirmation blip, cold and clinical
+        return _seq(_tone(1750.0, 0.05, vol=0.11, attack=0.002, release=0.02),
+                    _tone(2350.0, 0.045, vol=0.09, attack=0.002,
+                          release=0.02), gap=0.05)
+    if name == "voice_nexus":
+        # minor-ish chord swell — the choir clears its throat
+        return _mix(_tone(440.0, 0.28, vol=0.09, attack=0.04, release=0.10),
+                    _tone(523.0, 0.28, vol=0.07, attack=0.05, release=0.10),
+                    _tone(622.0, 0.28, vol=0.06, attack=0.06, release=0.12))
+    # --- Roster attack cues ---
+    if name == "cinder_fuse":
+        w = config.CINDER_FUSE_WINDUP
+        return _mix(_sweep_noise(w, 700.0, 4200.0, vol=0.14),
+                    _tone(220.0, w, vol=0.09, f1=760.0, attack=0.05,
+                          release=0.03))
+    if name == "cinder_boom":
+        return _mix(_tone(95.0, 0.28, vol=0.42, f1=38.0, attack=0.002),
+                    _noise(0.14, vol=0.28, lp=2600.0))
+    if name == "bulwark_shove":
+        # three rising clanks across the windup
+        return _seq(_tone(140.0, 0.06, "square", vol=0.12),
+                    _tone(180.0, 0.06, "square", vol=0.13),
+                    _tone(230.0, 0.10, "square", vol=0.14), gap=0.13)
+    if name == "siphon_drain":
+        return _tone(880.0, config.SIPHON_DRAIN_WINDUP, "saw", vol=0.09,
+                     f1=380.0, attack=0.06, release=0.04)
+    if name == "siphon_beam":
+        # two close tones beating against each other = a trilling beam
+        return _mix(_tone(185.0, 0.60, vol=0.08, attack=0.05, release=0.10),
+                    _tone(191.0, 0.60, vol=0.08, attack=0.05, release=0.10))
+    if name == "hookline_ratchet":
+        return _mix(
+            _seq(*[_tone(f, 0.030, "square", vol=0.11)
+                   for f in (380.0, 500.0, 640.0, 800.0)], gap=0.055),
+            _seq(*[_noise(0.02, vol=0.10, bp=(500.0, 1600.0))
+                   for _ in range(4)], gap=0.055))
+    if name == "hookline_bash":
+        return _mix(_tone(90.0, 0.42, vol=0.15, f1=150.0, attack=0.08),
+                    _noise(0.42, vol=0.05, bp=(300.0, 900.0), attack=0.10,
+                           release=0.10))
+    if name == "hookline_thud":
+        return _mix(_tone(75.0, 0.14, vol=0.32, f1=45.0, attack=0.002),
+                    _noise(0.05, vol=0.16, lp=1000.0))
+    if name == "deadbolt_scope":
+        return _mix(_tone(1600.0, 0.09, vol=0.09, f1=2100.0, attack=0.01,
+                          release=0.03),
+                    _noise(0.02, vol=0.05, hp=4000.0))
+    if name == "deadbolt_shot":
+        return _mix(_noise(0.05, vol=0.30, hp=2600.0),
+                    _tone(320.0, 0.06, vol=0.18, f1=110.0))
+    if name == "nexus_zap":
+        return _mix(_tone(520.0, 0.40, vol=0.08, f1=860.0, attack=0.06,
+                          release=0.03),
+                    _tone(1560.0, 0.05, vol=0.05, attack=0.005,
+                          release=0.02))
+    if name == "nexus_summon":
+        return _mix(_tone(330.0, 0.45, vol=0.10, attack=0.06, release=0.14),
+                    _tone(392.0, 0.45, vol=0.08, attack=0.08, release=0.14),
+                    _tone(494.0, 0.45, vol=0.06, attack=0.10, release=0.16))
+    if name == "splitter_lash":
+        return _sweep_noise(0.32, 1400.0, 380.0, vol=0.18)
+    if name == "shardling_nip":
+        return _seq(_tone(1050.0, 0.03, "square", vol=0.09),
+                    _tone(1400.0, 0.03, "square", vol=0.08), gap=0.06)
     raise KeyError(name)
 
 

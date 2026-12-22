@@ -16,17 +16,35 @@ WAVE_STAGGER = 0.4
 # The Warden enters first; adds trickle in behind it.
 BOSS_ADD_DELAY = 0.8
 
+# Kinds that can appear in generated room plans. The Warden is the
+# boss-room exclusive; Shardlings only ever exist as Splitter mitosis
+# offspring, so neither is plan-eligible.
+ROOM_KINDS = ("stalker", "hexcaller", "acolyte", "cinder", "bulwark",
+              "siphon", "splitter", "hookline", "deadbolt", "nexus")
+
 
 def composition_weights(room_index, is_boss=False):
     """Kind weights shift with depth: stalkers dominate the early rooms;
-    hexcallers and acolytes gain weight as the run deepens."""
+    hexcallers and acolytes gain weight as the run deepens. The roster
+    expansion (FULL_GAME_DESIGN.md §9) staggers the new kinds in on a
+    slower curve — cinders and splitters by room 2, grapplers and
+    snipers by room 3, tanks and cantors by room 4 — so early rooms
+    stay the proven duel and depth reads as escalation."""
     depth = min(max(room_index, 0), 6)
     if is_boss:
-        return {"stalker": 2.0, "hexcaller": 1.0, "acolyte": 1.0}
+        return {"stalker": 2.0, "hexcaller": 1.0, "acolyte": 1.0,
+                "cinder": 0.6, "hookline": 0.5, "splitter": 0.5}
     return {
         "stalker": max(1.0, 4.0 - 0.55 * depth),
         "hexcaller": 1.0 + 0.5 * depth,
         "acolyte": 0.5 + 0.65 * depth,
+        "cinder": 0.0 if depth < 1 else 0.5 + 0.4 * (depth - 1),
+        "splitter": 0.0 if depth < 1 else 0.45 + 0.35 * (depth - 1),
+        "deadbolt": 0.0 if depth < 2 else 0.5 + 0.3 * (depth - 2),
+        "hookline": 0.0 if depth < 2 else 0.45 + 0.3 * (depth - 2),
+        "siphon": 0.0 if depth < 3 else 0.45 + 0.3 * (depth - 3),
+        "bulwark": 0.0 if depth < 3 else 0.4 + 0.3 * (depth - 3),
+        "nexus": 0.0 if depth < 4 else 0.4 + 0.25 * (depth - 4),
     }
 
 

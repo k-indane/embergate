@@ -398,7 +398,7 @@ class Game:
         self.scene.draw_dynamic(s, ox, oy, t, self.arena.doors)
         # Pickups: coins, hearts, runes (§7.3)
         render_pickups(self, s, (ox, oy))
-        # Zones (flame telegraph, comet residue)
+        # Zones (flame telegraph, comet residue, Cinder scorch)
         for z in self.zones:
             zx, zy = int(z["pos"][0]) + ox, int(z["pos"][1]) + oy
             if z["kind"] == "flame":
@@ -408,13 +408,26 @@ class Game:
                 pygame.draw.circle(s, config.TELEGRAPH_RED, (zx, zy), r, 2)
                 pygame.draw.circle(s, theme.dim(theme.LASER_RED, 0.30),
                                    (zx, zy), max(2, r - 3), 1)
-            else:
+            elif z["kind"] == "zone":
                 pygame.draw.circle(s, (110, 52, 18),
                                    (zx, zy), int(z["radius"]))  # residue
                 pygame.draw.circle(s, (255, 140, 50),
                                    (zx, zy), int(z["radius"]), 2)
                 pygame.draw.circle(s, theme.dim((255, 140, 50), 0.35),
                                    (zx, zy), max(2, int(z["radius"]) - 4), 1)
+            else:  # scorch: an ember pool still biting
+                r = int(z["radius"])
+                pygame.draw.circle(s, (52, 18, 10), (zx, zy), r)
+                pygame.draw.circle(s, theme.dim((255, 96, 48), 0.55),
+                                   (zx, zy), r, 2)
+                # ember specks twinkling on a fixed pattern (no RNG)
+                tw = int(self.stats["time"] * 4)
+                for i, (dx, dy) in enumerate(((0.4, 0.1), (-0.3, 0.45),
+                                              (0.15, -0.4), (-0.5, -0.15))):
+                    if (tw + i) % 3 == 0:
+                        pygame.draw.circle(s, (255, 140, 50),
+                                           (zx + int(dx * r),
+                                            zy + int(dy * r)), 1)
         # (4) enemies, projectiles, player — additive glow
         render_enemies(self, s, (ox, oy))
         for pr in self.projectiles:

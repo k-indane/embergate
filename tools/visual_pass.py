@@ -9,6 +9,7 @@ detection), not mock draws, so the frames double as integration proof.
 """
 
 import argparse
+import math
 import os
 import sys
 
@@ -306,6 +307,35 @@ def scene_run_end(out):
     pygame.quit()
 
 
+def scene_roster_parade(out):
+    """Roster showcase (operator ask): every plan-eligible kind + the
+    Warden + a Shardling in one generated room, two of them mid-taunt
+    so the caption system reads in the frame too."""
+    g = Game(headless=True, seed=7, auto_waves=False)
+    g.start_run()
+    kinds = ("stalker", "hexcaller", "acolyte", "cinder", "bulwark",
+             "siphon", "splitter", "shardling", "hookline", "deadbolt",
+             "nexus", "warden")
+    l, t, r, b = g.arena.play
+    n = len(kinds)
+    for i, kind in enumerate(kinds):
+        x = l + 110.0 + (r - l - 220.0) * i / (n - 1)
+        y = g.arena.center[1] + (70.0 if i % 2 == 0 else -70.0)
+        e = en.spawn_enemy(g, kind, g.arena.resolve((x, y), 36.0))
+        e.state = en.STRAFE
+        e.facing = math.pi / 2.0  # face the player side: antennas and
+                                  # optics stay clear of the caption row
+    # Force two captions so the bubble system shows without waiting.
+    for idx in (3, 8):
+        e = g.enemies[idx]
+        e.taunt_line = e.TAUNTS[0]
+        e.taunt_left = config.TAUNT_TIME
+    g.player.pos = (g.arena.center[0], g.arena.center[1] + 200.0)
+    g.input.mouse = g.arena.center
+    _save(g, out, "14_roster_parade")  # static frame: the lineup pose
+    pygame.quit()
+
+
 def main():
     ap = argparse.ArgumentParser(description="Render §11 verification frames")
     ap.add_argument("--out", default=None, help="PNG output directory")
@@ -327,6 +357,7 @@ def main():
     scene_nonright_door(out)
     scene_transition(out)
     scene_run_end(out)
+    scene_roster_parade(out)
     print("visual pass complete:", out)
 
 

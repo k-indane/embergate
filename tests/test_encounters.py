@@ -17,8 +17,9 @@ from game.entities.enemies import (ENEMY_TYPES, Warden, apply_elite,
                                    update_portals)
 from game.settings import RunSettings
 from game.systems import combat
-from game.systems.encounters import (boss_plan, composition_weights,
-                                     room_budget, room_plan)
+from game.systems.encounters import (ROOM_KINDS, boss_plan,
+                                     composition_weights, room_budget,
+                                     room_plan)
 
 from helpers import make_game
 
@@ -78,7 +79,7 @@ def test_orders_well_formed():
         assert delays == sorted(delays)  # staggered, not random
         for o in wave:
             assert isinstance(o, SpawnOrder)
-            assert o.kind in ("stalker", "hexcaller", "acolyte")
+            assert o.kind in ROOM_KINDS
             assert o.point in POINTS
 
 
@@ -208,7 +209,8 @@ def test_boss_plan_shape():
     assert wardens[0].delay == 0.0  # the Warden enters first
     adds = [o for o in wave if o.kind != "warden"]
     assert len(adds) == 2  # enemies_room1 * 0.5, floor 2
-    assert all(o.kind in ("stalker", "hexcaller", "acolyte") for o in adds)
+    boss_pool = composition_weights(0, is_boss=True)
+    assert all(o.kind in boss_pool for o in adds)
     assert not any(o.elite for o in wave)  # the boss IS the elite event
 
 

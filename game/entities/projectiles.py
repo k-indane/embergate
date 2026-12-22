@@ -38,11 +38,11 @@ class Projectile:
     __slots__ = ("pos", "prev", "vel", "radius", "damage", "knockback", "owner",
                  "owner_ref", "lifetime", "age", "pierce", "hits_dealt",
                  "hit_ids", "effects", "hit_id", "weapon", "alive", "color",
-                 "ricochet")
+                 "ricochet", "pull")
 
     def __init__(self, pos, vel, radius, damage, knockback, owner, lifetime,
                  pierce=0, effects=(), hit_id=-1, owner_ref=None, weapon=None,
-                 color=None, ricochet=False):
+                 color=None, ricochet=False, pull=False):
         self.pos = (float(pos[0]), float(pos[1]))
         self.prev = self.pos
         self.vel = (float(vel[0]), float(vel[1]))
@@ -64,6 +64,9 @@ class Projectile:
             color = PLAYER_TRACER if owner == "player" else ENEMY_ORB
         self.color = color
         self.ricochet = bool(ricochet)  # parryable off a dodge (§3.3)
+        # pull: a Hookline weight — on a landed hit the knockback points
+        # at the owner instead of along the travel, reeling the player in.
+        self.pull = bool(pull)
 
 
 def ricochet_direction(vel: Vec2, dash_dir: Vec2) -> Vec2:
@@ -139,6 +142,11 @@ def update_projectiles(game, dt) -> None:
                     and point_seg_dist(p.pos, pr.prev, pr.pos)
                     <= p.radius + pr.radius):
                 kb_dir = pr.vel
+                if pr.pull and pr.owner_ref is not None:
+                    # The reel-in: the push points at the hook's owner.
+                    toward = vunit(vsub(pr.owner_ref.pos, p.pos))
+                    if vlength(toward) > 0.001:
+                        kb_dir = toward
                 if p.dodging and pr.ricochet:
                     # §3.3 dash parry: the orb reflects back at the enemies
                     # instead of being consumed; the perfect-dodge rewards

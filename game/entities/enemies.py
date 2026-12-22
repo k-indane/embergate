@@ -1,4 +1,4 @@
-"""Enemy entities: shared FSM skeleton plus the three roster kinds.
+"""Enemy entities: shared FSM skeleton plus the roster kinds.
 
 GAME_DESIGN.md §6. One Enemy base owns the shared rules (§6.1): think
 ticks staggered by eid, separation steering, wall/pillar push-out with
@@ -6,6 +6,14 @@ stuck jitter, threat scanning, FLINCH from stagger only, spawn
 portal -> SPAWN materialization, the global two-token WINDUP cap, and
 the per-enemy dodge rate limit. Subclasses own bands, attacks, and
 evade triggers (§6.2-§6.4).
+
+Roster expansion (FULL_GAME_DESIGN.md §9): beyond the three demo
+archetypes and the Warden, the roster carries Cinder, Bulwark, Siphon,
+Splitter (+ Shardling offspring), Hookline, Deadbolt, and Nexus. Every
+kind also owns a personality: a TAUNTS line pool and a VOICE trill cue.
+The base class runs the taunt-caption system (small text above the
+head, capped globally) and calls each kind's hooks on materialization,
+death, windup, and render.
 
 Interpretation notes (doc ambiguities resolved here, mirrored in
 docs/GAME_DESIGN.md §6):
@@ -26,6 +34,7 @@ docs/GAME_DESIGN.md §6):
 """
 
 import math
+import random
 
 import pygame
 
@@ -95,6 +104,17 @@ class Enemy:
     EVADE_CHANCE_DEFAULT = 0.0
     # Ranged kinds opt in: their projectiles parry off a dodge (§3.3).
     RICOCHET_PROJECTILES = False
+    # Personality (FULL_GAME_DESIGN.md §9): taunt line pool + the
+    # signature voice trill played on materialization and on each
+    # caption. Kinds without a pool simply never caption.
+    TAUNTS = ()
+    VOICE = None
+    # Windup telegraph sound per attack name; base keeps the demo trio.
+    ATTACK_SOUNDS = {"orb": "orb_windup", "slam": "slam_windup",
+                     "charge": "charge_scrape"}
+    # ATTACK-phase impact flash: None, or ("sector", radius, arc_deg)
+    # or ("circle", radius). Drawn by the base telegraph pass.
+    ATTACK_FLASH = None
 
     def __init__(self, game, pos):
         self.game = game
@@ -156,6 +176,17 @@ class Enemy:
         self._flash_t = 0.0
         self.flinch_t = 0.0
         self._last_hp = self.hp
+
+        # Taunt captions: a private RNG seeded off the run seed + eid so
+        # caption draws never touch game.rng (simulation determinism is
+        # untouched); the first greeting lands after TAUNT_FIRST_RANGE.
+        self._taunt_rng = random.Random(
+            (getattr(game, "run_seed", 0) * 1000003 + self.eid * 7919)
+            & 0x7FFFFFFF)
+        self.taunt_t = self._taunt_rng.uniform(*config.TAUNT_FIRST_RANGE)
+        self.taunt_line = ""
+        self.taunt_left = 0.0
+        self._taunt_idx = -1
 
     # --- combat target protocol helpers ---
 
@@ -227,6 +258,7 @@ class Enemy:
         self.evade_cd = max(0.0, self.evade_cd - dt)
         self.hold_fire_t = max(0.0, self.hold_fire_t - dt)
         self.jitter_t = max(0.0, self.jitter_t - dt)
+        self._tick_taunt(game, dt)
         self._track_dash_episode(game)
 
         st = self.state
@@ -336,6 +368,57 @@ class Enemy:
         """Hexcaller reaction-delay bookkeeping; other kinds ignore it."""
         return
 
+    # --- taunt captions (FULL_GAME_DESIGN.md §9) ---
+
+    def _tick_taunt(self, game, dt):
+        """Caption lifecycle: count down an active line; when idle, wait
+        out the gap, then speak if the floor has room for one more voice.
+        Committed sequences and SPAWN stay quiet — captions read best
+        between attacks."""
+        if self.taunt_left > 0.0:
+            self.taunt_left = max(0.0, self.taunt_left - dt)
+            if self.taunt_left <= 0.0:
+                self.taunt_line = ""
+            return
+        if self.state == SPAWN or self.state in _COMMITTED:
+            return
+        self.taunt_t -= dt
+        if self.taunt_t > 0.0:
+            return
+        if not self._taunt_slots_free(game):
+            self.taunt_t = config.TAUNT_RETRY  # someone else is talking
+            return
+        self._speak(game)
+
+    def _taunt_slots_free(self, game):
+        active = sum(1 for e in game.enemies
+                     if e is not self and getattr(e, "taunt_left", 0.0) > 0.0)
+        return active < config.TAUNT_MAX_ACTIVE
+
+    def _speak(self, game):
+        pool = self.TAUNTS
+        if not pool:
+            self.taunt_t = 5.0
+            return
+        idx = self._taunt_rng.randrange(len(pool))
+        if len(pool) > 1:
+            while idx == self._taunt_idx:
+                idx = self._taunt_rng.randrange(len(pool))
+        self._taunt_idx = idx
+        self.taunt_line = pool[idx]
+        self.taunt_left = config.TAUNT_TIME
+        if self.VOICE:
+            audio.play(self.VOICE)
+        gap = self._taunt_rng.uniform(*config.TAUNT_GAP_RANGE)
+        if self.elite:
+            gap *= config.TAUNT_ELITE_INTERVAL_MULT
+        self.taunt_t = gap
+
+    def on_death(self, game):
+        """Death-time hook (Cinder detonates, Splitter divides). Called
+        by the death sweep in update_enemies before the body is removed."""
+        return
+
     # --- movement integration ---
 
     def _physics(self, game, dt):
@@ -438,12 +521,9 @@ class Enemy:
     def _enter_windup(self, game, attack):
         self.attack = attack
         self.last_attack = attack
-        if attack == "orb":
-            audio.play("orb_windup")
-        elif attack == "slam":
-            audio.play("slam_windup")
-        elif attack == "charge":
-            audio.play("charge_scrape")
+        cue = self.ATTACK_SOUNDS.get(attack)
+        if cue:
+            audio.play(cue)
         self.windup_total = self._windup_duration(attack)
         self.hit_done = False
         self.cds[attack] = self._attack_cooldown(attack)
@@ -489,12 +569,7 @@ class Enemy:
 
     def _render_telegraph(self, screen, ox, oy):
         if self.state != WINDUP:
-            if self.state == ATTACK and self.attack == "slam":
-                pts = [(int(x) + ox, int(y) + oy) for x, y in
-                       _sector_pts(self.pos, self.facing, config.ACOL_SLAM_RADIUS,
-                                   config.ACOL_SLAM_ARC)]
-                pygame.draw.polygon(screen, _tele_color(0.55), pts)  # impact flash
-                pygame.draw.polygon(screen, config.TELEGRAPH_RED, pts, 3)
+            self._render_attack_flash(screen, ox, oy)
             return
         prog = self.state_t / self.windup_total if self.windup_total > 0 else 1.0
         inten = _pulse(prog)
@@ -502,6 +577,29 @@ class Enemy:
         width = 1 + int(3 * inten)
         x = int(self.pos[0]) + ox
         y = int(self.pos[1]) + oy
+        self._draw_windup_shape(screen, ox, oy, prog, color, width, x, y)
+
+    def _render_attack_flash(self, screen, ox, oy):
+        """ATTACK-phase impact flash from the kind's ATTACK_FLASH table:
+        ("sector", radius, arc_deg) or ("circle", radius)."""
+        if self.state != ATTACK or self.ATTACK_FLASH is None:
+            return
+        spec = self.ATTACK_FLASH
+        if spec[0] == "sector":
+            pts = [(int(x) + ox, int(y) + oy) for x, y in
+                   _sector_pts(self.pos, self.facing, spec[1], spec[2])]
+            pygame.draw.polygon(screen, _tele_color(0.55), pts)  # impact flash
+            pygame.draw.polygon(screen, config.TELEGRAPH_RED, pts, 3)
+        elif spec[0] == "circle":
+            x = int(self.pos[0]) + ox
+            y = int(self.pos[1]) + oy
+            r = int(spec[1])
+            pygame.draw.circle(screen, _tele_color(0.55), (x, y), r)
+            pygame.draw.circle(screen, config.TELEGRAPH_RED, (x, y), r, 3)
+
+    def _draw_windup_shape(self, screen, ox, oy, prog, color, width, x, y):
+        """Telegraph geometry per attack. Base covers the demo four;
+        roster kinds override and may call super() for shared shapes."""
         if self.attack == "orb":
             r = max(4, int(30 * (1.0 - prog) + 8))
             pygame.draw.circle(screen, _tele_color(0.18), (x, y), r)  # filled
@@ -526,6 +624,11 @@ class Enemy:
                    y + int(self.locked_dir[1] * length))
             pygame.draw.line(screen, theme.dim(color, 0.4), (x, y), end, width + 2)
             pygame.draw.line(screen, color, (x, y), end, width)
+
+    def _render_overlay(self, game, screen, ox, oy):
+        """Per-kind post-body overlay hook (Siphon's beam, Hookline's
+        chain, ...). Default: nothing."""
+        return
 
     def _render_body(self, game, screen, ox, oy):
         """Night City chassis shared pass (spec §4, §8.4): spawn
@@ -579,6 +682,16 @@ class Hexcaller(Enemy):
     CHASSIS_TONE = theme.CHASSIS_VIOLET_DARK
     EVADE_CHANCE_DEFAULT = config.HEX_EVADE_CHANCE
     RICOCHET_PROJECTILES = True
+    VOICE = "voice_hexcaller"
+    # Arrogant cult-technician: the orb does the looking, he does the
+    # condescending.
+    TAUNTS = (
+        "the orb sees for you",
+        "your aura is mediocre",
+        "kneel and be parsed",
+        "the violet calculus always wins",
+        "you were calculated to fall",
+    )
 
     def __init__(self, game, pos):
         super().__init__(game, pos)
@@ -781,6 +894,16 @@ class IronAcolyte(Enemy):
     COLOR = config.ACOL_COLOR
     CHASSIS_TONE = theme.CHASSIS_AMBER_DARK
     EVADE_CHANCE_DEFAULT = config.ACOL_EVADE_CHANCE
+    ATTACK_FLASH = ("sector", config.ACOL_SLAM_RADIUS, config.ACOL_SLAM_ARC)
+    VOICE = "voice_acolyte"
+    # Booming foundry-preacher: declares, doesn't banter.
+    TAUNTS = (
+        "THE FOUNDRY REMEMBERS",
+        "stand still, it is faster",
+        "I have counted your bones",
+        "weak. my anvil is stronger.",
+        "you come to the furnace?",
+    )
 
     def __init__(self, game, pos):
         super().__init__(game, pos)
@@ -997,6 +1120,15 @@ class Warden(IronAcolyte):
     COLOR = config.WARDEN_COLOR
     CHASSIS_TONE = theme.CHASSIS_AMBER_DARK
     EVADE_CHANCE_DEFAULT = 0.0
+    VOICE = "voice_warden"
+    # The gate itself: terse, monumental, final.
+    TAUNTS = (
+        "I am the gate",
+        "you knock. briefly.",
+        "the wall remembers you",
+        "stand. and be judged.",
+        "all who pass are weighed",
+    )
 
     def __init__(self, game, pos):
         super().__init__(game, pos)
@@ -1030,6 +1162,10 @@ class Warden(IronAcolyte):
                            config.WARDEN_ENRAGE_COLOR)
         game.add_shake(7.0, 0.5)
         audio.play("door")
+        # The gate speaks for the first and last time.
+        self.taunt_line = "I am the gate"
+        self.taunt_left = config.TAUNT_TIME + 0.6
+        self.taunt_t = 8.0
 
 
 class Stalker(Enemy):
@@ -1040,6 +1176,15 @@ class Stalker(Enemy):
     COLOR = config.STALK_COLOR
     CHASSIS_TONE = theme.CHASSIS_DARK
     EVADE_CHANCE_DEFAULT = config.STALK_EVADE_CHANCE
+    VOICE = "voice_stalker"
+    # Twitchy insect skitter: all speed, no manners.
+    TAUNTS = (
+        "too slow too slow too slow",
+        "the biting is the fun part",
+        "we count your ribs later",
+        "skitter — gotcha?",
+        "your sprint is cute",
+    )
 
     def __init__(self, game, pos):
         super().__init__(game, pos)
@@ -1186,11 +1331,1484 @@ class Stalker(Enemy):
             pygame.draw.circle(screen, (222, 255, 205), (x, y), 1)
 
 
+class Cinder(Enemy):
+    """Unstable suicide racer: sprints in on a weaving line, lights its
+    fuse up close, and detonates in a ring that leaves a scorch pool.
+    Killing it does not defuse it — the dead-man's switch still goes
+    off, smaller."""
+
+    KIND = "cinder"
+    COLOR = config.CINDER_COLOR
+    CHASSIS_TONE = theme.CHASSIS_AMBER_DARK
+    EVADE_CHANCE_DEFAULT = 0.0
+    ATTACK_SOUNDS = {"fuse": "cinder_fuse"}
+    VOICE = "voice_cinder"
+    # Manic showman: counts itself up to the boom.
+    TAUNTS = (
+        "one more step = one big boom",
+        "I am the fireworks",
+        "huggies!! (explosive)",
+        "tick. tick. TICK—",
+        "you look flammable",
+    )
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        self.hp = float(config.CINDER_HP * status_mult(game))
+        self.radius = config.CINDER_RADIUS
+        self.cds = {"fuse": 0.0}
+        self._last_hp = self.hp
+        self._detonated = False
+
+    # --- movement: a committed weaving line ---
+
+    def _choose_movement(self, game, dist):
+        self._enter_state(APPROACH)
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        perp = (-axis[1], axis[0])
+        weave = math.sin(game.stats["time"] * 9.0 + self.eid) * 0.35
+        self.vel = vadd(vscale(axis, config.CINDER_WALK),
+                        vscale(perp, config.CINDER_WALK * weave))
+
+    # --- attack: the one-way fuse ---
+
+    def _try_attack(self, game, dist):
+        if (dist < config.CINDER_FUSE_RANGE
+                and self.cds.get("fuse", 0.0) <= 0.0
+                and self._token_available(game)):
+            self._enter_windup(game, "fuse")
+            return True
+        return False
+
+    def _windup_duration(self, attack):
+        return config.CINDER_FUSE_WINDUP
+
+    def _attack_cooldown(self, attack):
+        return 999.0  # the fuse is a one-way trip
+
+    def _finish_windup(self, game):
+        self._detonate(game, config.CINDER_BLAST_RADIUS,
+                      config.CINDER_BLAST_DAMAGE)
+        self.alive = False  # self-destruct; the death sweep cleans up
+
+    def _detonate(self, game, radius, damage):
+        if self._detonated:
+            return
+        self._detonated = True
+        p = game.player
+        away = vsub(p.pos, self.pos)
+        d = vlength(away)
+        if p.alive and d <= radius + p.radius:
+            combat.damage_player(game, damage,
+                                 kb_dir=away if d > 0.001 else (1.0, 0.0),
+                                 owner=self, knockback=config.CINDER_BLAST_KB)
+        game.add_shake(5.0, 0.22)
+        audio.play("cinder_boom")
+        game.fx.burst(self.pos, config.CINDER_COLOR, 18, life=0.45)
+        game.fx.ring(self.pos, radius, config.CINDER_COLOR, life=0.30)
+        game.zones.append({
+            "kind": "scorch",
+            "pos": self.pos,
+            "radius": config.CINDER_SCORCH_RADIUS,
+            "life": config.CINDER_SCORCH_LIFE,
+            "total_life": config.CINDER_SCORCH_LIFE,
+            "tick_every": config.CINDER_SCORCH_TICK,
+            "tick_dmg": config.CINDER_SCORCH_DAMAGE,
+            "next": config.CINDER_SCORCH_TICK,
+            "owner": self,
+        })
+
+    def on_death(self, game):
+        # Killed by the player: the dead-man's switch still goes off.
+        self._detonate(game, config.CINDER_DEATH_RADIUS,
+                      config.CINDER_DEATH_DAMAGE)
+
+    # --- telegraph: the blast ring fills as the fuse burns ---
+
+    def _draw_windup_shape(self, screen, ox, oy, prog, color, width, x, y):
+        r = max(3, int(config.CINDER_BLAST_RADIUS * prog))
+        blink = 0.5 + 0.5 * math.sin(prog * 34.0)
+        pygame.draw.circle(screen, _tele_color(0.12 + 0.22 * blink),
+                           (x, y), r)
+        pygame.draw.circle(screen, color, (x, y), r, width)
+        pygame.draw.circle(screen, _tele_color(0.6), (x, y),
+                           max(2, int(r * 0.35)), 1)
+
+    # --- chassis art: pressure-cracked bomb-bot with a fuse antenna ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        t = game.stats["time"]
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            for i in range(5):
+                a = (i * 2.0 * math.pi / 5.0 + 0.4
+                     + 0.08 * math.sin(t * 6.0 + i))
+                glow_k = 0.45 + 0.35 * math.sin(t * 9.0 + i * 2.1)
+                p1 = (x + int(math.cos(a) * r * 0.25),
+                      y + int(math.sin(a) * r * 0.25))
+                p2 = (x + int(math.cos(a) * (r - 1)),
+                      y + int(math.sin(a) * (r - 1)))
+                pygame.draw.line(screen,
+                                 theme.dim(config.CINDER_COLOR, glow_k),
+                                 p1, p2, 1)
+            pygame.draw.circle(screen, theme.dim(config.CINDER_COLOR, 0.5),
+                               (x, y), max(2, int(r * 0.42)), 1)
+            pygame.draw.circle(screen, config.CINDER_COLOR, (x, y),
+                               max(1, int(r * 0.24)))
+            pygame.draw.circle(screen, (255, 236, 214), (x, y), 1)
+            # fuse antenna sparking at the tip
+            ax = x + int(fx_ * (r + 6))
+            ay = y + int(fy_ * (r + 6))
+            pygame.draw.line(screen, (96, 74, 52),
+                             (x + int(fx_ * r * 0.6),
+                              y + int(fy_ * r * 0.6)),
+                             (ax, ay), 2)
+            if (game.ticks // 3) % 2 == 0:
+                theme.glow(screen, (ax, ay), 1, (255, 200, 90),
+                           rings=1, step=2)
+
+
+class Bulwark(Enemy):
+    """Shielded line-bot: shuffles forward behind a front shield that
+    blunts damage arriving from the player's side. Stagger drops the
+    shield; flank it or break it. Shove clears space up close."""
+
+    KIND = "bulwark"
+    COLOR = config.BULWARK_COLOR
+    CHASSIS_TONE = theme.CHASSIS_STEEL
+    EVADE_CHANCE_DEFAULT = 0.0  # the wall does not dodge
+    ATTACK_SOUNDS = {"shove": "bulwark_shove"}
+    ATTACK_FLASH = ("sector", config.BULWARK_SHOVE_RADIUS,
+                    config.BULWARK_SHOVE_ARC)
+    VOICE = "voice_bulwark"
+    # Municipal drone: polite, immovable, unbothered.
+    TAUNTS = (
+        "move along, civilian",
+        "the wall does not negotiate",
+        "permit denied",
+        "stand down. or don't.",
+        "this sidewalk is municipal",
+    )
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        self.hp = float(config.BULWARK_HP * status_mult(game))
+        self.radius = config.BULWARK_RADIUS
+        self.cds = {"shove": 0.0}
+        self._last_hp = self.hp
+        # Shield plumbing read by combat.hit_enemy: hits whose kb_dir
+        # points away from the player side are cut while shielded.
+        self.shield_dir = (1.0, 0.0)
+        self.shield_reduction = config.BULWARK_SHIELD_REDUCTION
+        self.shield_down_t = 0.0
+
+    @property
+    def shielded(self):
+        return self.shield_down_t <= 0.0
+
+    def update(self, game, dt):
+        super().update(game, dt)
+        if not self.alive:
+            return
+        if self.shield_down_t > 0.0:
+            self.shield_down_t = max(0.0, self.shield_down_t - dt)
+            if self.shield_down_t <= 0.0:
+                # Shield re-locks with a ring of sparks.
+                game.fx.ring(self.pos, self.radius + 8.0,
+                             config.BULWARK_COLOR, life=0.30)
+        elif self.stagger_t > 0.0:
+            # Stagger is the shield-break: the plate hangs open.
+            self.shield_down_t = config.BULWARK_SHIELD_BREAK
+            game.fx.burst(self.pos, config.BULWARK_COLOR, 10, life=0.35)
+            audio.play("charge_thud")
+
+    # --- movement bands ---
+
+    def _choose_movement(self, game, dist):
+        if dist > config.BULWARK_SHOVE_RANGE:
+            self._enter_state(APPROACH)
+        else:
+            self._enter_state(STRAFE)  # orbit while the shove cools
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        if d > 0.001:
+            self.shield_dir = vunit(to_p)  # the plate tracks the player
+        if self.state == APPROACH:
+            self.vel = vscale(axis, config.BULWARK_WALK)
+            return
+        self.flip_t -= dt
+        if self.flip_t <= 0.0:
+            self.orbit_dir *= -1.0
+            self.flip_t = 2.4
+        tangent = (-axis[1] * self.orbit_dir, axis[0] * self.orbit_dir)
+        err = d - config.BULWARK_STRAFE_RADIUS
+        radial = clamp(err * 2.0, -config.BULWARK_STRAFE_SPEED,
+                       config.BULWARK_STRAFE_SPEED)
+        self.vel = vadd(vscale(tangent, config.BULWARK_STRAFE_SPEED),
+                        vscale(axis, radial))
+
+    # --- attack: the space-clearing shove ---
+
+    def _try_attack(self, game, dist):
+        if (dist < config.BULWARK_SHOVE_RANGE
+                and self.cds.get("shove", 0.0) <= 0.0
+                and self._token_available(game)):
+            self._enter_windup(game, "shove")
+            return True
+        return False
+
+    def _windup_duration(self, attack):
+        return config.BULWARK_SHOVE_WINDUP
+
+    def _attack_cooldown(self, attack):
+        return config.BULWARK_SHOVE_CD
+
+    def _finish_windup(self, game):
+        self._enter_attack(game, config.BULWARK_SHOVE_ACTIVE)
+
+    def _tick_attack(self, game, dt):
+        self.state_t += dt
+        self.vel = (0.0, 0.0)
+        self._physics(game, dt)
+        self._shove_contact(game)
+        if self.state_t >= self.active_total:
+            self._enter_recover(game, config.BULWARK_SHOVE_RECOVER)
+
+    def _shove_contact(self, game):
+        if self.hit_done:
+            return
+        p = game.player
+        if not p.alive:
+            return
+        if sector_overlap(self.pos, self.facing, config.BULWARK_SHOVE_RADIUS,
+                          config.BULWARK_SHOVE_ARC, 0.0, p.pos):
+            self.hit_done = True
+            away = vsub(p.pos, self.pos)
+            if vlength(away) < 0.001:
+                away = self.locked_dir
+            combat.damage_player(game, config.BULWARK_SHOVE_DAMAGE,
+                                 kb_dir=away, owner=self,
+                                 knockback=config.BULWARK_SHOVE_KB)
+            game.add_shake(3.0, 0.12)
+            audio.play("charge_thud")
+
+    # --- telegraph: the shove wedge ---
+
+    def _draw_windup_shape(self, screen, ox, oy, prog, color, width, x, y):
+        pts = [(int(px) + ox, int(py) + oy) for px, py in
+               _sector_pts(self.pos, self.facing,
+                           config.BULWARK_SHOVE_RADIUS,
+                           config.BULWARK_SHOVE_ARC)]
+        pygame.draw.polygon(screen, _tele_color(0.30), pts)
+        pygame.draw.polygon(screen, color, pts, width)
+
+    # --- chassis art: riot bot with a tracked front plate ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        px_, py_ = -fy_, fx_
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 2)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 2)
+            # hazard chevrons on the back half
+            for sgn in (1, -1):
+                bx = x - fx_ * r * 0.55 + px_ * sgn * r * 0.4
+                by = y - fy_ * r * 0.55 + py_ * sgn * r * 0.4
+                pygame.draw.line(screen, theme.AMBER,
+                                 (int(bx - px_ * 3), int(by - py_ * 3)),
+                                 (int(bx + px_ * 3), int(by + py_ * 3)), 2)
+            # narrow visor slit
+            ex = x + fx_ * r * 0.5
+            ey = y + fy_ * r * 0.5
+            pygame.draw.line(
+                screen, theme.dim(config.BULWARK_COLOR, 0.45),
+                (int(ex - px_ * r * 0.35), int(ey - py_ * r * 0.35)),
+                (int(ex + px_ * r * 0.35), int(ey + py_ * r * 0.35)), 3)
+            pygame.draw.line(
+                screen, config.BULWARK_COLOR,
+                (int(ex - px_ * r * 0.25), int(ey - py_ * r * 0.25)),
+                (int(ex + px_ * r * 0.25), int(ey + py_ * r * 0.25)), 1)
+        # front shield plate: a thick bright arc on the shield side
+        sa = math.atan2(self.shield_dir[1], self.shield_dir[0])
+        if self.shielded:
+            half = math.radians(52)
+            pts = [(x + math.cos(sa - half + 2 * half * i / 10.0) * (r + 5),
+                    y + math.sin(sa - half + 2 * half * i / 10.0) * (r + 5))
+                   for i in range(11)]
+            pygame.draw.lines(screen, theme.OUTLINE, False, pts, 6)
+            pygame.draw.lines(screen,
+                              theme.lighten(config.BULWARK_COLOR, 0.15),
+                              False, pts, 3)
+            pygame.draw.lines(screen,
+                              theme.lighten(config.BULWARK_COLOR, 0.65),
+                              False, pts, 1)
+        else:
+            # broken shield: two sparking stubs at the rim
+            for sgn in (1, -1):
+                a = sa + sgn * math.radians(64)
+                sx = x + int(math.cos(a) * (r + 2))
+                sy = y + int(math.sin(a) * (r + 2))
+                pygame.draw.circle(screen,
+                                   theme.dim(config.BULWARK_COLOR, 0.5),
+                                   (sx, sy), 2, 1)
+
+
+class Siphon(Enemy):
+    """Leech caster: keeps mid range and channels a drain beam that
+    hurts the player and heals Siphon. The beam angle locks late in
+    the windup — step out of the line or dodge the cast."""
+
+    KIND = "siphon"
+    COLOR = config.SIPHON_COLOR
+    CHASSIS_TONE = theme.CHASSIS_VIOLET_DARK
+    EVADE_CHANCE_DEFAULT = config.SIPHON_EVADE_CHANCE
+    ATTACK_SOUNDS = {"drain": "siphon_drain"}
+    VOICE = "voice_siphon"
+    # Needy parasite: everything is about the snack.
+    TAUNTS = (
+        "yours... is mine now",
+        "give me the warm part",
+        "I can smell your HP",
+        "thanks for the snack",
+        "drink deep, I guess",
+    )
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        self.hp = float(config.SIPHON_HP * status_mult(game))
+        self.max_hp = self.hp
+        self._last_hp = self.hp
+        self.radius = config.SIPHON_RADIUS
+        self.cds = {"drain": 0.0}
+        self._beam_next = 0.0
+
+    # --- movement bands (hexcaller-style kiting) ---
+
+    def _choose_movement(self, game, dist):
+        if self.state == RETREAT:
+            if dist > config.SIPHON_RETREAT_STOP or self._cornered(game):
+                self._enter_state(STRAFE)
+            return
+        if dist < config.SIPHON_RETREAT_BELOW and not self._cornered(game):
+            self._enter_state(RETREAT)
+        elif dist > config.SIPHON_APPROACH_ABOVE:
+            self._enter_state(APPROACH)
+        else:
+            self._enter_state(STRAFE)
+
+    def _cornered(self, game):
+        x, y = self.pos
+        l, t, r, b = game.arena.play
+        wall = min(x - l, r - x, y - t, b - y)
+        return wall < config.SIPHON_CORNERED_WALL
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        if self.state == APPROACH:
+            self.vel = vscale(axis, config.SIPHON_WALK)
+        elif self.state == RETREAT:
+            self.vel = vscale(axis, -config.SIPHON_RETREAT)
+        else:
+            self.flip_t -= dt
+            if self.flip_t <= 0.0:
+                self.orbit_dir *= -1.0
+                self.flip_t = game.rng.uniform(1.6, 2.4)
+            tangent = (-axis[1] * self.orbit_dir, axis[0] * self.orbit_dir)
+            self.vel = vscale(tangent, config.SIPHON_STRAFE)
+
+    # --- attack: the drain beam ---
+
+    def _try_attack(self, game, dist):
+        if self.state not in (STRAFE, APPROACH):
+            return False
+        if self.cds.get("drain", 0.0) > 0.0:
+            return False
+        if not (config.SIPHON_ENGAGE_LO <= dist <= config.SIPHON_ENGAGE_HI):
+            return False
+        if game.player.iframes_active:
+            # Hold-fire: no cast into committed dodges (§6.2 rule).
+            self.hold_fire_t = 0.25
+            return False
+        if self.hold_fire_t > 0.0:
+            return False
+        if not self._token_available(game):
+            return False
+        self._enter_windup(game, "drain")
+        return True
+
+    def _windup_duration(self, attack):
+        return config.SIPHON_DRAIN_WINDUP
+
+    def _attack_cooldown(self, attack):
+        return config.SIPHON_DRAIN_CD
+
+    def _windup_held(self, game):
+        prog = (self.state_t / self.windup_total
+                if self.windup_total > 0 else 1.0)
+        return (game.player.iframes_active
+                and prog < config.SIPHON_DRAIN_LOCK_AT)
+
+    def _windup_track(self, game):
+        prog = (self.state_t / self.windup_total
+                if self.windup_total > 0 else 1.0)
+        if prog < config.SIPHON_DRAIN_LOCK_AT:
+            self.facing = angle_to(self.pos, game.player.pos)
+            self.locked_dir = (math.cos(self.facing), math.sin(self.facing))
+
+    def _finish_windup(self, game):
+        audio.play("siphon_beam")
+        self._beam_next = config.SIPHON_BEAM_TICK
+        self._enter_attack(game, config.SIPHON_BEAM_TIME)
+
+    def _tick_attack(self, game, dt):
+        self.state_t += dt
+        self.vel = (0.0, 0.0)
+        self._physics(game, dt)
+        if self.state_t >= self._beam_next:
+            self._beam_next += config.SIPHON_BEAM_TICK
+            self._beam_tick(game)
+        if self.state_t >= self.active_total:
+            self._enter_recover(game, config.SIPHON_DRAIN_RECOVER)
+
+    def _beam_end(self, game):
+        """Beam tip, clipped at walls and pillars so cover works."""
+        pl, pt, pr, pb = game.arena.play
+        step = 8.0
+        reach = config.SIPHON_BEAM_LEN
+        x, y = self.pos
+        for i in range(1, int(reach / step) + 1):
+            sx = x + self.locked_dir[0] * i * step
+            sy = y + self.locked_dir[1] * i * step
+            if (sx < pl or sx > pr or sy < pt or sy > pb
+                    or game.arena.circle_blocked((sx, sy), 2.0)):
+                return (x + self.locked_dir[0] * (i - 1) * step,
+                        y + self.locked_dir[1] * (i - 1) * step)
+        return (x + self.locked_dir[0] * reach,
+                y + self.locked_dir[1] * reach)
+
+    def _beam_tick(self, game):
+        p = game.player
+        if not p.alive:
+            return
+        end = self._beam_end(game)
+        if (point_seg_dist(p.pos, self.pos, end)
+                > p.radius + config.SIPHON_BEAM_HW):
+            return
+        dealt = combat.damage_player(game, config.SIPHON_BEAM_DAMAGE,
+                                     kb_dir=self.locked_dir, owner=self,
+                                     knockback=0.0)
+        if dealt > 0.0:
+            heal = dealt * config.SIPHON_LEECH
+            self.hp = min(self.max_hp, self.hp + heal)
+            self._last_hp = self.hp  # a heal is not a damage flash
+            game.fx.float_text(self.pos,
+                               "+" + str(int(round(heal))),
+                               config.SIPHON_COLOR)
+
+    # --- evade: sidestep a rusher ---
+
+    def _evade_trigger(self, game, dist):
+        return dist < config.SIPHON_EVADE_RANGE
+
+    def _evade_direction(self, game):
+        axis = vunit(vsub(game.player.pos, self.pos))
+        if vlength(axis) < 0.001:
+            axis = (1.0, 0.0)
+        perp = (-axis[1], axis[0])
+        side = 1.0 if game.rng.random() < 0.5 else -1.0
+        return vscale(perp, side)
+
+    def _evade_params(self):
+        return (config.SIPHON_EVADE_SPEED, config.SIPHON_EVADE_TIME,
+                config.SIPHON_EVADE_COOLDOWN)
+
+    # --- telegraph: the sight line along the locked beam ---
+
+    def _draw_windup_shape(self, screen, ox, oy, prog, color, width, x, y):
+        end = self._beam_end(self.game)
+        ex, ey = int(end[0]) + ox, int(end[1]) + oy
+        pygame.draw.line(screen, _tele_color(0.22), (x, y), (ex, ey), 1)
+        pygame.draw.line(screen, _tele_color(0.30 + 0.40 * _pulse(prog)),
+                         (x, y), (ex, ey), width)
+
+    # --- overlay: the live beam ---
+
+    def _render_overlay(self, game, screen, ox, oy):
+        if self.state != ATTACK or self.attack != "drain":
+            return
+        x, y = int(self.pos[0]) + ox, int(self.pos[1]) + oy
+        end = self._beam_end(game)
+        ex, ey = int(end[0]) + ox, int(end[1]) + oy
+        t = game.stats["time"]
+        pygame.draw.line(screen, theme.dim(config.SIPHON_COLOR, 0.28),
+                         (x, y), (ex, ey), 7)
+        pygame.draw.line(screen, config.SIPHON_COLOR, (x, y), (ex, ey), 3)
+        pygame.draw.line(screen, theme.lighten(config.SIPHON_COLOR, 0.6),
+                         (x, y), (ex, ey), 1)
+        # leech motes crawling back along the beam (presentation only)
+        for i in range(3):
+            k = (t * 1.7 + i / 3.0) % 1.0
+            mx = x + int((ex - x) * (1.0 - k))
+            my = y + int((ey - y) * (1.0 - k))
+            pygame.draw.circle(screen,
+                               theme.lighten(config.SIPHON_COLOR, 0.5),
+                               (mx, my), 2)
+
+    # --- chassis art: floating leech with trailing cables ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        t = game.stats["time"] * 3.0 + self.eid
+        bob = int(2.0 * math.sin(t))
+        y += bob
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        px_, py_ = -fy_, fx_
+        # trailing cables behind the facing
+        for sgn in (1, -1):
+            c0 = (x - fx_ * r * 0.8 + px_ * sgn * r * 0.4,
+                  y - fy_ * r * 0.8 + py_ * sgn * r * 0.4)
+            wig = 2.0 * math.sin(t + sgn * 1.7)
+            c1 = (x - fx_ * (r + 8) + px_ * (sgn * r * 0.7 + wig),
+                  y - fy_ * (r + 8) + py_ * (sgn * r * 0.7 + wig))
+            pygame.draw.line(screen, theme.dim(config.SIPHON_COLOR, 0.4),
+                             (int(c0[0]), int(c0[1])),
+                             (int(c1[0]), int(c1[1])), 1)
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            # maw petals opening toward the facing
+            base_a = math.atan2(fy_, fx_)
+            for sgn in (-0.62, 0.0, 0.62):
+                a = base_a + sgn
+                p0 = (x + fx_ * r * 0.3 + px_ * sgn * r * 0.3,
+                      y + fy_ * r * 0.3 + py_ * sgn * r * 0.3)
+                p1 = (x + math.cos(a) * (r + 5),
+                      y + math.sin(a) * (r + 5))
+                pygame.draw.line(screen, theme.dim(config.SIPHON_COLOR, 0.7),
+                                 p0, p1, 2)
+                pygame.draw.circle(screen, config.SIPHON_COLOR,
+                                   (int(p1[0]), int(p1[1])), 1)
+            # one hungry eye
+            ex = x + fx_ * r * 0.35
+            ey = y + fy_ * r * 0.35
+            pygame.draw.circle(screen, theme.dim(config.SIPHON_COLOR, 0.5),
+                               (int(ex), int(ey)), 3)
+            pygame.draw.circle(screen, config.SIPHON_COLOR,
+                               (int(ex), int(ey)), 2)
+            pygame.draw.circle(screen, (255, 226, 240), (int(ex), int(ey)), 1)
+
+
+class Splitter(Enemy):
+    """Mitosis bruiser: mediocre at everything, and killing it badly is
+    the punishment — it divides into two Shardlings that inherit the
+    grudge."""
+
+    KIND = "splitter"
+    COLOR = config.SPLIT_COLOR
+    CHASSIS_TONE = theme.CHASSIS_DARK
+    EVADE_CHANCE_DEFAULT = 0.0
+    ATTACK_SOUNDS = {"lash": "splitter_lash"}
+    ATTACK_FLASH = ("sector", config.SPLIT_LASH_RADIUS,
+                    config.SPLIT_LASH_ARC)
+    VOICE = "voice_splitter"
+    # Giggling hive: one of us is always hungry.
+    TAUNTS = (
+        "one of us is always hungry",
+        "hehehe — again!",
+        "cut me and I double",
+        "you make me multiply",
+        "we are the party now",
+    )
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        self.hp = float(config.SPLIT_HP * status_mult(game))
+        self.max_hp = self.hp
+        self._last_hp = self.hp
+        self.radius = config.SPLIT_RADIUS
+        self.cds = {"lash": 0.0}
+
+    def _choose_movement(self, game, dist):
+        if dist > config.SPLIT_LASH_RANGE + 30.0:
+            self._enter_state(APPROACH)
+        else:
+            self._enter_state(STRAFE)
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        if self.state == APPROACH:
+            self.vel = vscale(axis, config.SPLIT_WALK)
+            return
+        self.flip_t -= dt
+        if self.flip_t <= 0.0:
+            self.orbit_dir *= -1.0
+            self.flip_t = game.rng.uniform(0.9, 1.5)
+        tangent = (-axis[1] * self.orbit_dir, axis[0] * self.orbit_dir)
+        speed = config.SPLIT_ORBIT_SPEED
+        if d < config.SPLIT_ORBIT_LO:
+            self.vel = vadd(vscale(tangent, speed), vscale(axis, -speed))
+        elif d > config.SPLIT_ORBIT_HI:
+            self.vel = vadd(vscale(tangent, speed), vscale(axis, speed))
+        else:
+            self.vel = vscale(tangent, speed)
+
+    # --- attack: the membrane lash ---
+
+    def _try_attack(self, game, dist):
+        if (dist < config.SPLIT_LASH_RANGE
+                and self.cds.get("lash", 0.0) <= 0.0
+                and self._token_available(game)):
+            self._enter_windup(game, "lash")
+            return True
+        return False
+
+    def _windup_duration(self, attack):
+        return config.SPLIT_LASH_WINDUP
+
+    def _attack_cooldown(self, attack):
+        return config.SPLIT_LASH_CD
+
+    def _finish_windup(self, game):
+        self._enter_attack(game, 0.10)
+
+    def _tick_attack(self, game, dt):
+        self.state_t += dt
+        self.vel = (0.0, 0.0)
+        self._physics(game, dt)
+        if not self.hit_done:
+            p = game.player
+            if (p.alive and sector_overlap(
+                    self.pos, self.facing, config.SPLIT_LASH_RADIUS,
+                    config.SPLIT_LASH_ARC, 0.0, p.pos)):
+                self.hit_done = True
+                away = vsub(p.pos, self.pos)
+                if vlength(away) < 0.001:
+                    away = self.locked_dir
+                combat.damage_player(game, config.SPLIT_LASH_DAMAGE,
+                                     kb_dir=away, owner=self,
+                                     knockback=config.SPLIT_LASH_KB)
+        if self.state_t >= self.active_total:
+            self._enter_recover(game, config.SPLIT_LASH_RECOVER)
+
+    def on_death(self, game):
+        # Mitosis: two Shardlings crawl out of the membrane.
+        for _ in range(config.SPLIT_CHILDREN):
+            ang = game.rng.uniform(0.0, 2.0 * math.pi)
+            off = (math.cos(ang) * config.SPLIT_CHILD_OFFSET,
+                   math.sin(ang) * config.SPLIT_CHILD_OFFSET)
+            spot = game.arena.resolve(vadd(self.pos, off), 8.0)
+            spawn_enemy(game, "shardling", spot)
+
+    # --- chassis art: wobbling blob with a dividing nucleus ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        t = game.stats["time"] * 4.0 + self.eid
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            # the dividing nucleus: two glowing lobes drifting apart
+            sep = (0.30 + 0.10 * math.sin(t * 0.7)) * r
+            drift_a = t * 0.33
+            for sgn in (1, -1):
+                lx = x + sgn * sep * math.cos(drift_a)
+                ly = y + sgn * sep * math.sin(drift_a)
+                pygame.draw.circle(
+                    screen, theme.dim(config.SPLIT_COLOR, 0.45),
+                    (int(lx), int(ly)), max(2, int(r * 0.34)), 1)
+                pygame.draw.circle(
+                    screen, config.SPLIT_COLOR, (int(lx), int(ly)),
+                    max(1, int(r * 0.16)))
+            # membrane studs around the rim
+            for i in range(6):
+                a = i * math.pi / 3.0 + t * 0.2
+                pygame.draw.circle(
+                    screen, theme.dim(config.SPLIT_COLOR, 0.6),
+                    (x + int(math.cos(a) * (r - 1)),
+                     y + int(math.sin(a) * (r - 1))), 1)
+            # seam warning: it brightens as the HP drops (about to split)
+            hurt = 1.0 - clamp(self.hp / max(1e-9, self.max_hp), 0.0, 1.0)
+            pygame.draw.line(
+                screen, theme.dim(config.SPLIT_COLOR, 0.35 + 0.6 * hurt),
+                (x, y - r + 2), (x, y + r - 2), 1)
+
+
+class Shardling(Enemy):
+    """Splitter offspring: tiny, fast, furious. Never appears in spawn
+    plans — only mitosis makes more. Nips in short committed dashes."""
+
+    KIND = "shardling"
+    COLOR = config.SHARD_COLOR
+    CHASSIS_TONE = theme.CHASSIS_DARK
+    EVADE_CHANCE_DEFAULT = 0.0
+    ATTACK_SOUNDS = {"nip": "shardling_nip"}
+    VOICE = "voice_shardling"
+    TAUNTS = (
+        "again! again!",
+        "tiny but furious",
+        "us. everywhere. us.",
+    )
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        self.hp = float(config.SHARD_HP * status_mult(game))
+        self.radius = config.SHARD_RADIUS
+        self.cds = {"nip": 0.0}
+        self._last_hp = self.hp
+
+    def _choose_movement(self, game, dist):
+        if dist > config.SHARD_APPROACH_RANGE:
+            self._enter_state(APPROACH)
+        else:
+            self._enter_state(STRAFE)
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        if self.state == APPROACH:
+            self.vel = vscale(axis, config.SHARD_CHASE)
+            return
+        self.flip_t -= dt
+        if self.flip_t <= 0.0:
+            self.orbit_dir *= -1.0
+            self.flip_t = game.rng.uniform(*config.SHARD_FLIP_RANGE)
+        tangent = (-axis[1] * self.orbit_dir, axis[0] * self.orbit_dir)
+        speed = config.SHARD_ORBIT
+        if d < config.SHARD_ORBIT_LO:
+            self.vel = vadd(vscale(tangent, speed), vscale(axis, -speed))
+        elif d > config.SHARD_ORBIT_HI:
+            self.vel = vadd(vscale(tangent, speed), vscale(axis, speed))
+        else:
+            self.vel = vscale(tangent, speed)
+
+    # --- attack: the nip dash ---
+
+    def _try_attack(self, game, dist):
+        if (dist < config.SHARD_NIP_RANGE
+                and self.cds.get("nip", 0.0) <= 0.0
+                and self._token_available(game)):
+            self._enter_windup(game, "nip")
+            return True
+        return False
+
+    def _windup_duration(self, attack):
+        return config.SHARD_NIP_WINDUP
+
+    def _attack_cooldown(self, attack):
+        return config.SHARD_NIP_CD
+
+    def _finish_windup(self, game):
+        self._enter_attack(game, config.SHARD_NIP_TIME)
+
+    def _tick_attack(self, game, dt):
+        self.state_t += dt
+        self.vel = vscale(self.locked_dir, config.SHARD_NIP_SPEED)
+        prev = self.pos
+        self._physics(game, dt)
+        p = game.player
+        if (not self.hit_done and p.alive
+                and point_seg_dist(p.pos, prev, self.pos)
+                <= p.radius + self.radius):
+            self.hit_done = True
+            combat.damage_player(game, config.SHARD_NIP_DAMAGE,
+                                 kb_dir=self.locked_dir, owner=self,
+                                 knockback=config.SHARD_NIP_KB)
+        if (self.state_t >= self.active_total
+                or self._dash_blocked(prev, config.SHARD_NIP_SPEED)):
+            self._enter_recover(game, config.SHARD_NIP_RECOVER)
+
+    # --- chassis art: a jittery shard with one eye ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        t = game.stats["time"] * 20.0 + self.eid
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        for i in range(3):
+            a = i * 2.0 * math.pi / 3.0 + 0.3 + 0.15 * math.sin(t + i * 2.0)
+            tip = (x + int(math.cos(a) * (r + 4)),
+                   y + int(math.sin(a) * (r + 4)))
+            pygame.draw.line(screen, theme.dim(config.SHARD_COLOR, 0.55),
+                             (x, y), tip, 1)
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            pygame.draw.circle(screen, theme.dim(config.SHARD_COLOR, 0.5),
+                               (x, y), max(2, int(r * 0.6)), 1)
+            ex = x + int(fx_ * r * 0.35)
+            ey = y + int(fy_ * r * 0.35)
+            pygame.draw.circle(screen, config.SHARD_COLOR, (ex, ey), 2)
+            pygame.draw.circle(screen, (235, 255, 250), (ex, ey), 1)
+
+
+class Hookline(Enemy):
+    """Chain grappler: hurls a hooked weight that reels the player in,
+    then bashs whatever got too close. Delightfully cat about it."""
+
+    KIND = "hookline"
+    COLOR = config.HOOK_COLOR
+    CHASSIS_TONE = theme.CHASSIS_STEEL
+    EVADE_CHANCE_DEFAULT = config.HOOK_EVADE_CHANCE
+    ATTACK_SOUNDS = {"hook": "hookline_ratchet", "bash": "hookline_bash"}
+    VOICE = "voice_hookline"
+    # Cat with a string: toying, then the pounce.
+    TAUNTS = (
+        "c'mere, little rat",
+        "I always reel you in",
+        "got you!",
+        "dinner bell — that's you",
+        "the line is longer than you think",
+    )
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        self.hp = float(config.HOOK_HP * status_mult(game))
+        self.radius = config.HOOK_RADIUS
+        self.cds = {"hook": 0.0, "bash": 0.0}
+        self._last_hp = self.hp
+        self._hook_pr = None
+        self._hook_t = -99.0
+
+    # --- movement bands ---
+
+    def _choose_movement(self, game, dist):
+        hook_ready = self.cds.get("hook", 0.0) <= 0.0
+        if dist > config.HOOK_HOOK_HI:
+            self._enter_state(APPROACH)
+        elif not hook_ready and dist > 120.0:
+            self._enter_state(APPROACH)  # close for a bash while reeling
+        else:
+            self._enter_state(STRAFE)
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        if self.state == APPROACH:
+            self.vel = vscale(axis, config.HOOK_WALK)
+            return
+        self.flip_t -= dt
+        if self.flip_t <= 0.0:
+            self.orbit_dir *= -1.0
+            self.flip_t = game.rng.uniform(1.2, 2.0)
+        tangent = (-axis[1] * self.orbit_dir, axis[0] * self.orbit_dir)
+        self.vel = vscale(tangent, config.HOOK_STRAFE)
+
+    # --- attacks: the hook, then the bash ---
+
+    def _try_attack(self, game, dist):
+        now = game.stats["time"]
+        reeled = now - self._hook_t < config.HOOK_COMBO_WINDOW
+        # Bash: right after a landed hook, or in grappling range anyway.
+        if (dist < config.HOOK_BASH_RANGE
+                and self.cds.get("bash", 0.0) <= 0.0
+                and (reeled or dist < 60.0)
+                and self._token_available(game)):
+            self._enter_windup(game, "bash")
+            return True
+        if (config.HOOK_HOOK_LO <= dist <= config.HOOK_HOOK_HI
+                and self.cds.get("hook", 0.0) <= 0.0
+                and self._token_available(game)):
+            self._enter_windup(game, "hook")
+            return True
+        return False
+
+    def _windup_duration(self, attack):
+        return (config.HOOK_HOOK_WINDUP if attack == "hook"
+                else config.HOOK_BASH_WINDUP)
+
+    def _attack_cooldown(self, attack):
+        return (config.HOOK_CD if attack == "hook"
+                else config.HOOK_BASH_CD)
+
+    def _finish_windup(self, game):
+        if self.attack == "hook":
+            self._fire_hook(game)
+            self._enter_recover(game, config.HOOK_HOOK_RECOVER)
+        else:
+            self._enter_attack(game, config.HOOK_BASH_ACTIVE)
+
+    def _fire_hook(self, game):
+        d = self.locked_dir
+        pos = vadd(self.pos,
+                   vscale(d, self.radius + config.HOOK_PROJ_RADIUS + 2.0))
+        pr = Projectile(
+            pos=pos,
+            vel=vscale(d, config.HOOK_PROJ_SPEED),
+            radius=config.HOOK_PROJ_RADIUS,
+            damage=config.HOOK_PROJ_DAMAGE,
+            knockback=config.HOOK_PULL_KB,
+            owner="enemy",
+            lifetime=config.HOOK_PROJ_LIFETIME,
+            owner_ref=self,
+            color=theme.lighten(config.HOOK_COLOR, 0.25),
+            pull=True,
+        )
+        game.projectiles.append(pr)
+        self._hook_pr = pr
+        self._hook_t = game.stats["time"]
+
+    def _tick_attack(self, game, dt):
+        self.state_t += dt
+        self.vel = (0.0, 0.0)
+        self._physics(game, dt)
+        self._bash_contact(game)
+        if self.state_t >= self.active_total:
+            self._enter_recover(game, config.HOOK_BASH_RECOVER)
+
+    def _bash_contact(self, game):
+        if self.hit_done:
+            return
+        p = game.player
+        if not p.alive:
+            return
+        reach = self.radius + config.HOOK_BASH_REACH
+        if sector_overlap(self.pos, self.facing, reach, 360.0, 0.0, p.pos):
+            self.hit_done = True
+            away = vsub(p.pos, self.pos)
+            if vlength(away) < 0.001:
+                away = self.locked_dir
+            combat.damage_player(game, config.HOOK_BASH_DAMAGE,
+                                 kb_dir=away, owner=self,
+                                 knockback=config.HOOK_BASH_KB)
+            game.add_shake(3.5, 0.14)
+            audio.play("hookline_thud")
+
+    # --- evade: sidestep ---
+
+    def _evade_trigger(self, game, dist):
+        return dist < config.HOOK_EVADE_RANGE
+
+    def _evade_direction(self, game):
+        axis = vunit(vsub(game.player.pos, self.pos))
+        if vlength(axis) < 0.001:
+            axis = (1.0, 0.0)
+        perp = (-axis[1], axis[0])
+        side = 1.0 if game.rng.random() < 0.5 else -1.0
+        return vscale(perp, side)
+
+    def _evade_params(self):
+        return (config.HOOK_EVADE_SPEED, config.HOOK_EVADE_TIME,
+                config.HOOK_EVADE_COOLDOWN)
+
+    # --- telegraphs: the aim line / the snapping reach ring ---
+
+    def _draw_windup_shape(self, screen, ox, oy, prog, color, width, x, y):
+        if self.attack == "hook":
+            length = 130.0
+            end = (x + int(self.locked_dir[0] * length),
+                   y + int(self.locked_dir[1] * length))
+            pygame.draw.line(screen, _tele_color(0.35), (x, y), end, width)
+            pygame.draw.circle(screen, color, end,
+                               max(2, int(3 + 2 * prog)), 1)
+        else:
+            reach = int(self.radius + config.HOOK_BASH_REACH)
+            r = max(3, int(reach * (0.4 + 0.6 * prog)))
+            pygame.draw.circle(screen, _tele_color(0.20), (x, y), r)
+            pygame.draw.circle(screen, color, (x, y), r, width)
+
+    def _render_attack_flash(self, screen, ox, oy):
+        # The bash flash scales with the chassis (elites are bigger).
+        if self.state != ATTACK or self.attack != "bash":
+            return
+        x = int(self.pos[0]) + ox
+        y = int(self.pos[1]) + oy
+        r = int(self.radius + config.HOOK_BASH_REACH)
+        pygame.draw.circle(screen, _tele_color(0.55), (x, y), r)
+        pygame.draw.circle(screen, config.TELEGRAPH_RED, (x, y), r, 3)
+
+    # --- overlay: the chain riding to the hook ---
+
+    def _render_overlay(self, game, screen, ox, oy):
+        pr = self._hook_pr
+        if pr is None or not pr.alive:
+            return
+        x, y = int(self.pos[0]) + ox, int(self.pos[1]) + oy
+        ex, ey = int(pr.pos[0]) + ox, int(pr.pos[1]) + oy
+        dx, dy = ex - x, ey - y
+        n = max(1, int(math.hypot(dx, dy) / 9.0))
+        for i in range(n + 1):
+            k = i / n
+            mx = x + int(dx * k)
+            my = y + int(dy * k)
+            col = (theme.dim(config.HOOK_COLOR, 0.75) if i % 2 == 0
+                   else theme.dim(config.HOOK_COLOR, 0.4))
+            pygame.draw.circle(screen, col, (mx, my), 1)
+
+    # --- chassis art: winch bot with a spool and a hook arm ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        t = game.stats["time"]
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        px_, py_ = -fy_, fx_
+        # spool drum on the back, spokes spinning while the hook recovers
+        bx = x - fx_ * r * 0.6
+        by = y - fy_ * r * 0.6
+        pygame.draw.circle(screen, theme.OUTLINE, (int(bx), int(by)), 5)
+        pygame.draw.circle(screen, (58, 52, 40), (int(bx), int(by)), 4)
+        spin = t * (6.0 if self.cds.get("hook", 0.0) > 0.0 else 1.2)
+        for i in range(3):
+            a = spin + i * 2.0 * math.pi / 3.0
+            pygame.draw.line(
+                screen, theme.dim(config.HOOK_COLOR, 0.5),
+                (int(bx), int(by)),
+                (int(bx + math.cos(a) * 3), int(by + math.sin(a) * 3)), 1)
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 1)
+            # hazard chevrons across the hull
+            for sgn in (1, -1):
+                cx = x + fx_ * r * 0.1 + px_ * sgn * r * 0.45
+                cy = y + fy_ * r * 0.1 + py_ * sgn * r * 0.45
+                pygame.draw.line(screen, config.HOOK_COLOR,
+                                 (int(cx - fx_ * 3), int(cy - fy_ * 3)),
+                                 (int(cx + fx_ * 3), int(cy + fy_ * 3)), 2)
+            # hook arm: short boom + claw along the facing
+            h1 = (x + fx_ * (r + 7), y + fy_ * (r + 7))
+            pygame.draw.line(screen, (70, 66, 58),
+                             (x + fx_ * r * 0.7, y + fy_ * r * 0.7),
+                             h1, 3)
+            base_a = math.atan2(fy_, fx_)
+            for sgn in (1, -1):
+                a = base_a + sgn * 0.5
+                pygame.draw.line(
+                    screen, theme.lighten(config.HOOK_COLOR, 0.3), h1,
+                    (h1[0] + math.cos(a) * 4, h1[1] + math.sin(a) * 4), 1)
+            # one amber optic
+            ex = x + fx_ * r * 0.35 + px_ * r * 0.2
+            ey = y + fy_ * r * 0.35 + py_ * r * 0.2
+            pygame.draw.circle(screen, theme.dim(config.HOOK_COLOR, 0.5),
+                               (int(ex), int(ey)), 2)
+            pygame.draw.circle(screen, config.HOOK_COLOR,
+                               (int(ex), int(ey)), 1)
+
+
+class Deadbolt(Enemy):
+    """Long-range marksman: keeps its distance, paints a laser sight
+    through a long scope windup, then fires a fast shot that a dodge
+    can parry back. Cold, procedural, unimpressed."""
+
+    KIND = "deadbolt"
+    COLOR = config.DEAD_COLOR
+    CHASSIS_TONE = theme.CHASSIS_STEEL
+    EVADE_CHANCE_DEFAULT = config.DEAD_EVADE_CHANCE
+    RICOCHET_PROJECTILES = True
+    ATTACK_SOUNDS = {"scope": "deadbolt_scope"}
+    VOICE = "voice_deadbolt"
+    # Cold professional: reads the kill out loud.
+    TAUNTS = (
+        "target acquired.",
+        "one shot. one corpse.",
+        "wind's fine. you're not.",
+        "contract: your skull",
+        "hold still. for the archive.",
+    )
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        self.hp = float(config.DEAD_HP * status_mult(game))
+        self.radius = config.DEAD_RADIUS
+        self.cds = {"scope": 0.0}
+        self._last_hp = self.hp
+
+    # --- movement bands: keeps the lane long ---
+
+    def _choose_movement(self, game, dist):
+        if self.state == RETREAT:
+            if dist > config.DEAD_RETREAT_STOP or self._cornered(game):
+                self._enter_state(STRAFE)
+            return
+        if dist < config.DEAD_RETREAT_BELOW and not self._cornered(game):
+            self._enter_state(RETREAT)
+        elif dist > config.DEAD_APPROACH_ABOVE:
+            self._enter_state(APPROACH)
+        else:
+            self._enter_state(STRAFE)
+
+    def _cornered(self, game):
+        x, y = self.pos
+        l, t, r, b = game.arena.play
+        wall = min(x - l, r - x, y - t, b - y)
+        return wall < config.DEAD_CORNERED_WALL
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        if self.state == APPROACH:
+            self.vel = vscale(axis, config.DEAD_WALK)
+        elif self.state == RETREAT:
+            self.vel = vscale(axis, -config.DEAD_RETREAT)
+        else:
+            self.flip_t -= dt
+            if self.flip_t <= 0.0:
+                self.orbit_dir *= -1.0
+                self.flip_t = game.rng.uniform(1.8, 2.6)
+            tangent = (-axis[1] * self.orbit_dir, axis[0] * self.orbit_dir)
+            self.vel = vscale(tangent, config.DEAD_STRAFE)
+
+    # --- attack: the painted shot ---
+
+    def _try_attack(self, game, dist):
+        if self.state not in (STRAFE, APPROACH):
+            return False
+        if self.cds.get("scope", 0.0) > 0.0:
+            return False
+        if not (120.0 <= dist <= config.DEAD_SHOT_RANGE):
+            return False
+        if not self._token_available(game):
+            return False
+        self._enter_windup(game, "scope")
+        return True
+
+    def _windup_duration(self, attack):
+        return config.DEAD_SCOPE_WINDUP
+
+    def _attack_cooldown(self, attack):
+        return config.DEAD_SCOPE_CD
+
+    def _windup_track(self, game):
+        prog = (self.state_t / self.windup_total
+                if self.windup_total > 0 else 1.0)
+        if prog < config.DEAD_SCOPE_LOCK_AT:
+            self.facing = angle_to(self.pos, game.player.pos)
+            self.locked_dir = (math.cos(self.facing), math.sin(self.facing))
+
+    def _finish_windup(self, game):
+        d = self.locked_dir
+        pos = vadd(self.pos,
+                   vscale(d, self.radius + config.DEAD_SHOT_RADIUS + 2.0))
+        audio.play("deadbolt_shot")
+        game.projectiles.append(Projectile(
+            pos=pos,
+            vel=vscale(d, config.DEAD_SHOT_SPEED),
+            radius=config.DEAD_SHOT_RADIUS,
+            damage=config.DEAD_SHOT_DAMAGE,
+            knockback=config.DEAD_SHOT_KB,
+            owner="enemy",
+            lifetime=config.DEAD_SHOT_LIFETIME,
+            owner_ref=self,
+            color=theme.lighten(config.DEAD_COLOR, 0.3),
+            ricochet=self.RICOCHET_PROJECTILES,
+        ))
+        game.fx.burst(pos, config.DEAD_COLOR, 4, life=0.12)
+        self._enter_recover(game, config.DEAD_SCOPE_RECOVER)
+
+    # --- evade: disengage hop ---
+
+    def _evade_trigger(self, game, dist):
+        return dist < config.DEAD_EVADE_RANGE
+
+    def _evade_direction(self, game):
+        axis = vunit(vsub(game.player.pos, self.pos))
+        if vlength(axis) < 0.001:
+            axis = (1.0, 0.0)
+        perp = (-axis[1], axis[0])
+        side = 1.0 if game.rng.random() < 0.5 else -1.0
+        return vscale(perp, side)
+
+    def _evade_params(self):
+        return (config.DEAD_EVADE_SPEED, config.DEAD_EVADE_TIME,
+                config.DEAD_EVADE_COOLDOWN)
+
+    # --- telegraph: the laser sight ---
+
+    def _draw_windup_shape(self, screen, ox, oy, prog, color, width, x, y):
+        length = config.DEAD_SHOT_RANGE
+        end = (x + int(self.locked_dir[0] * length),
+               y + int(self.locked_dir[1] * length))
+        pygame.draw.line(screen, _tele_color(0.20), (x, y), end, 1)
+        bright = _tele_color(0.30 + 0.55 * _pulse(prog))
+        pygame.draw.line(screen, bright, (x, y), end, width)
+        # charge dot at the muzzle
+        pygame.draw.circle(screen, color, (x, y),
+                           max(2, int(4 * (1.0 - prog) + 1)))
+
+    # --- chassis art: slim tripod sniper with one cold lens ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        px_, py_ = -fy_, fx_
+        # tripod stabilizer legs
+        for i in range(3):
+            a = i * 2.0 * math.pi / 3.0 + math.pi / 6.0
+            foot = (x + int(math.cos(a) * (r + 6)),
+                    y + int(math.sin(a) * (r + 6)))
+            pygame.draw.line(screen, (58, 64, 72), (x, y), foot, 1)
+            pygame.draw.circle(screen, theme.dim(config.DEAD_COLOR, 0.6),
+                               foot, 1)
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            pygame.draw.circle(screen, theme.CHASSIS_STEEL, (x, y), r, 1)
+            # long barrel along the facing, thick enough to read at
+            # chassis scale, with a muzzle glint
+            b0 = (x + fx_ * (r - 2), y + fy_ * (r - 2))
+            b1 = (x + fx_ * (r + 13), y + fy_ * (r + 13))
+            pygame.draw.line(screen, theme.OUTLINE, b0, b1, 6)
+            pygame.draw.line(screen, (66, 74, 84), b0, b1, 4)
+            pygame.draw.circle(
+                screen, theme.dim(config.DEAD_COLOR, 0.7),
+                (x + int(fx_ * (r + 14)), y + int(fy_ * (r + 14))), 1)
+            # scope eye: one cold cyan lens
+            ex = x + fx_ * r * 0.3 + px_ * r * 0.35
+            ey = y + fy_ * r * 0.3 + py_ * r *0.35
+            pygame.draw.circle(screen, theme.dim(config.DEAD_COLOR, 0.45),
+                               (int(ex), int(ey)), 3)
+            pygame.draw.circle(screen, config.DEAD_COLOR,
+                               (int(ex), int(ey)), 2)
+            pygame.draw.circle(screen, (226, 248, 255),
+                               (int(ex), int(ey)), 1)
+            # antenna fin
+            tip = (x - fx_ * (r + 5) + px_ * 3, y - fy_ * (r + 5) + py_ * 3)
+            pygame.draw.line(
+                screen, theme.dim(config.DEAD_COLOR, 0.5),
+                (int(x - fx_ * r * 0.5), int(y - fy_ * r * 0.5)),
+                (int(tip[0]), int(tip[1])), 1)
+
+
+class Nexus(Enemy):
+    """Cantor summoner: keeps back range and chants Stalkers out of the
+    portals. Weak alone — the choir is the weapon. Kill the cantor to
+    silence it."""
+
+    KIND = "nexus"
+    COLOR = config.NEXUS_COLOR
+    CHASSIS_TONE = theme.CHASSIS_DARK
+    EVADE_CHANCE_DEFAULT = config.NEXUS_EVADE_CHANCE
+    ATTACK_SOUNDS = {"zap": "nexus_zap"}
+    VOICE = "voice_nexus"
+    # Hymnal cult leader: every death is a verse.
+    TAUNTS = (
+        "rise, my little sparks",
+        "the choir needs more voices",
+        "you cannot outlast the faithful",
+        "worship the signal",
+        "every death is a hymn",
+    )
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        self.hp = float(config.NEXUS_HP * status_mult(game))
+        self.radius = config.NEXUS_RADIUS
+        self.cds = {"summon": 0.0, "zap": 0.0}
+        self._last_hp = self.hp
+
+    # --- movement bands: keeps back range ---
+
+    def _choose_movement(self, game, dist):
+        if self.state == RETREAT:
+            if dist > config.NEXUS_RETREAT_STOP or self._cornered(game):
+                self._enter_state(STRAFE)
+            return
+        if dist < config.NEXUS_RETREAT_BELOW and not self._cornered(game):
+            self._enter_state(RETREAT)
+        elif dist > config.NEXUS_APPROACH_ABOVE:
+            self._enter_state(APPROACH)
+        else:
+            self._enter_state(STRAFE)
+
+    def _cornered(self, game):
+        x, y = self.pos
+        l, t, r, b = game.arena.play
+        wall = min(x - l, r - x, y - t, b - y)
+        return wall < 40.0
+
+    def _steer(self, game, dt):
+        p = game.player
+        to_p = vsub(p.pos, self.pos)
+        d = vlength(to_p)
+        axis = vunit(to_p) if d > 0.001 else (1.0, 0.0)
+        if self.state == APPROACH:
+            self.vel = vscale(axis, config.NEXUS_WALK)
+        elif self.state == RETREAT:
+            self.vel = vscale(axis, -config.NEXUS_RETREAT)
+        else:
+            self.flip_t -= dt
+            if self.flip_t <= 0.0:
+                self.orbit_dir *= -1.0
+                self.flip_t = game.rng.uniform(1.6, 2.4)
+            tangent = (-axis[1] * self.orbit_dir, axis[0] * self.orbit_dir)
+            self.vel = vscale(tangent, config.NEXUS_STRAFE)
+
+    # --- attacks: the chant, then the point-defence zap ---
+
+    def _try_attack(self, game, dist):
+        # The chant comes first when the choir is quiet and the floor
+        # has room for one more voice (soft-cap rule, §7.2).
+        alive = sum(1 for e in game.enemies if e.alive)
+        if (self.cds.get("summon", 0.0) <= 0.0
+                and alive + len(game.portals) < config.SOFT_CAP_ALIVE
+                and dist > config.NEXUS_SUMMON_MIN_DIST
+                and self._token_available(game)):
+            self._enter_windup(game, "summon")
+            return True
+        if (dist < config.NEXUS_ZAP_RANGE
+                and self.cds.get("zap", 0.0) <= 0.0
+                and self._token_available(game)):
+            self._enter_windup(game, "zap")
+            return True
+        return False
+
+    def _windup_duration(self, attack):
+        return (config.NEXUS_SUMMON_WINDUP if attack == "summon"
+                else config.NEXUS_ZAP_WINDUP)
+
+    def _attack_cooldown(self, attack):
+        return (config.NEXUS_SUMMON_CD if attack == "summon"
+                else config.NEXUS_ZAP_CD)
+
+    def _finish_windup(self, game):
+        if self.attack == "summon":
+            self._chant(game)
+            self._enter_recover(game, 0.40)
+        else:
+            self._fire_zap(game)
+            self._enter_recover(game, config.NEXUS_ZAP_RECOVER)
+
+    def _chant(self, game):
+        audio.play("nexus_summon")
+        game.fx.ring(self.pos, 34.0, config.NEXUS_COLOR, life=0.40)
+        ang = game.rng.uniform(0.0, 2.0 * math.pi)
+        lo, hi = config.NEXUS_SUMMON_OFFSET
+        off_r = game.rng.uniform(lo, hi)
+        spot = game.arena.resolve(
+            vadd(self.pos, (math.cos(ang) * off_r, math.sin(ang) * off_r)),
+            10.0)
+        queue_spawn(game, "stalker", spot, delay=0.35)
+
+    def _fire_zap(self, game):
+        d = vunit(vsub(game.player.pos, self.pos))
+        if vlength(d) < 0.001:
+            d = (1.0, 0.0)
+        pos = vadd(self.pos,
+                   vscale(d, self.radius + config.NEXUS_ZAP_RADIUS + 2.0))
+        game.projectiles.append(Projectile(
+            pos=pos,
+            vel=vscale(d, config.NEXUS_ZAP_SPEED),
+            radius=config.NEXUS_ZAP_RADIUS,
+            damage=config.NEXUS_ZAP_DAMAGE,
+            knockback=config.NEXUS_ZAP_KB,
+            owner="enemy",
+            lifetime=config.NEXUS_ZAP_LIFETIME,
+            owner_ref=self,
+            color=theme.lighten(config.NEXUS_COLOR, 0.2),
+            ricochet=True,
+        ))
+
+    # --- evade: warps a hop away from a rusher ---
+
+    def _evade_trigger(self, game, dist):
+        return dist < config.NEXUS_EVADE_RANGE
+
+    def _evade_direction(self, game):
+        axis = vunit(vsub(self.pos, game.player.pos))
+        if vlength(axis) < 0.001:
+            axis = (1.0, 0.0)
+        return axis
+
+    def _evade_params(self):
+        return (config.NEXUS_EVADE_SPEED, config.NEXUS_EVADE_TIME,
+                config.NEXUS_EVADE_COOLDOWN)
+
+    # --- telegraphs: the growing halo / the zap bead ---
+
+    def _draw_windup_shape(self, screen, ox, oy, prog, color, width, x, y):
+        if self.attack == "summon":
+            r = max(3, int(34 * prog))
+            pygame.draw.circle(screen, _tele_color(0.18), (x, y), r)
+            pygame.draw.circle(screen, color, (x, y), r, 2)
+            # rotating glyph ticks on the rim
+            for i in range(4):
+                a = self.state_t * 3.0 + i * math.pi / 2.0
+                p1 = (x + int(math.cos(a) * (r - 3)),
+                      y + int(math.sin(a) * (r - 3)))
+                p2 = (x + int(math.cos(a) * (r + 3)),
+                      y + int(math.sin(a) * (r + 3)))
+                pygame.draw.line(screen, color, p1, p2, 1)
+        else:
+            r = max(3, int(16 * (1.0 - prog) + 5))
+            pygame.draw.circle(screen, _tele_color(0.18), (x, y), r)
+            pygame.draw.circle(screen, color, (x, y), r, 2)
+
+    # --- chassis art: floating robed cantor with a gold halo ---
+
+    def _draw_chassis(self, game, screen, x, y, r, hull, flash):
+        t = game.stats["time"]
+        bob = int(2.0 * math.sin(t * 2.2 + self.eid))
+        y += bob  # it floats; the shared shadow stays on the floor
+        fx_, fy_ = math.cos(self.facing), math.sin(self.facing)
+        px_, py_ = -fy_, fx_
+        # halo ring hovering above the hood: bright double ring so the
+        # cantor reads as holy at chassis scale
+        hx, hy = x, y - r - 6
+        pygame.draw.circle(screen, theme.dim(theme.GOLD_BRIGHT, 0.9),
+                           (hx, hy), 7, 2)
+        pygame.draw.circle(screen, theme.dim(theme.GOLD_BRIGHT, 0.45),
+                           (hx, hy), 10, 1)
+        pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
+        pygame.draw.circle(screen, hull, (x, y), r)
+        if not flash:
+            # robe fold lines on the back half
+            back_a = math.atan2(fy_, fx_) + math.pi
+            for sgn in (-0.5, 0.0, 0.5):
+                a = back_a + sgn
+                pygame.draw.line(
+                    screen, theme.dim(config.NEXUS_COLOR, 0.35),
+                    (x + int(math.cos(a) * r * 0.3),
+                     y + int(math.sin(a) * r * 0.3)),
+                    (x + int(math.cos(a) * (r - 1)),
+                     y + int(math.sin(a) * (r - 1))), 1)
+            # two warm eyes toward the facing
+            for sgn in (1, -1):
+                ex = x + fx_ * r * 0.4 + px_ * sgn * r * 0.3
+                ey = y + fy_ * r * 0.4 + py_ * sgn * r * 0.3
+                pygame.draw.circle(screen, theme.dim(config.NEXUS_COLOR, 0.5),
+                                   (int(ex), int(ey)), 2)
+                pygame.draw.circle(screen, config.NEXUS_COLOR,
+                                   (int(ex), int(ey)), 1)
+            # orbiting chant motes (presentation, no RNG)
+            for i in range(3):
+                a = t * 1.4 + i * 2.0 * math.pi / 3.0
+                mx = x + int(math.cos(a) * (r + 7))
+                my = y + int(math.sin(a) * (r + 7) * 0.5)
+                pygame.draw.circle(screen,
+                                   theme.dim(config.NEXUS_COLOR, 0.7),
+                                   (mx, my), 1)
+
+
 ENEMY_TYPES = {
     "hexcaller": Hexcaller,
     "acolyte": IronAcolyte,
     "stalker": Stalker,
     "warden": Warden,
+    "cinder": Cinder,
+    "bulwark": Bulwark,
+    "siphon": Siphon,
+    "splitter": Splitter,
+    "shardling": Shardling,
+    "hookline": Hookline,
+    "deadbolt": Deadbolt,
+    "nexus": Nexus,
 }
 
 
@@ -1239,6 +2857,10 @@ def update_portals(game, dt):
                 e.tag = p.tag
             if p.elite:
                 apply_elite(e)
+            # Every kind announces its materialization with its voice.
+            voice = getattr(e, "VOICE", None)
+            if voice:
+                audio.play(voice)
 
 
 def update_enemies(game, dt):
@@ -1250,7 +2872,9 @@ def update_enemies(game, dt):
         if e.alive:
             survivors.append(e)
         elif isinstance(e, Enemy):
-            # Death burst (§8.3): 14 sparks + 3 slow wisps, enemy color.
+            # Death hooks first (Cinder's dead-man switch, the
+            # Splitter's mitosis), then the standard burst (§8.3).
+            e.on_death(game)
             game.fx.burst(e.pos, e.color, 14, life=0.40)
             game.fx.burst(e.pos, e.color, 3, life=0.40,
                           speed_lo=20.0, speed_hi=60.0)
@@ -1288,7 +2912,8 @@ def _sector_pts(center, facing, r, arc_deg, steps=14):
 
 
 def render(game, screen, offset):
-    """Draw portals, then every windup telegraph, then every body.
+    """Draw portals, then every windup telegraph, then every body, then
+    the taunt captions on top.
 
     The per-enemy halves are Enemy methods; the isinstance filters
     keep the DummyTarget stand-ins that tests inject into game.enemies
@@ -1303,6 +2928,41 @@ def render(game, screen, offset):
         if isinstance(e, Enemy):
             e._render_aura(game, screen, ox, oy)
             e._render_body(game, screen, ox, oy)
+            e._render_overlay(game, screen, ox, oy)
+    _render_taunts(game, screen, ox, oy)
+
+
+def _render_taunts(game, screen, ox, oy):
+    """Caption bubbles above taunting enemies (operator ask): small
+    digital-face text on a dark plate with the kind's accent rim and a
+    tail pointing at the speaker. Fades in and out; clamped on-screen."""
+    font = theme.font("digital", 13)
+    for e in game.enemies:
+        if not isinstance(e, Enemy) or e.taunt_left <= 0.0 or not e.taunt_line:
+            continue
+        surf = font.render(e.taunt_line, True, theme.lighten(e.color, 0.55))
+        w, h = surf.get_size()
+        pad = 4
+        bw, bh = w + pad * 2, h + pad * 2 - 2
+        x = int(e.pos[0]) + ox - bw // 2
+        y = int(e.pos[1]) + oy - int(e.radius) - bh - 12
+        x = min(max(x, 2), config.WINDOW_WIDTH - bw - 4)
+        y = max(2, y)
+        # fade in over 0.15 s, out over the last 0.35 s
+        elapsed = config.TAUNT_TIME - e.taunt_left
+        fade = min(1.0, elapsed / 0.15, e.taunt_left / 0.35)
+        alpha = int(215 * max(0.0, fade))
+        plate = pygame.Surface((bw, bh + 7), pygame.SRCALPHA)
+        pygame.draw.rect(plate, (8, 10, 16, alpha), (0, 0, bw, bh + 4),
+                         border_radius=4)
+        pygame.draw.rect(plate, e.color + (alpha,), (0, 0, bw, bh + 4), 1,
+                         border_radius=4)
+        # tail: small triangle pointing down at the speaker
+        pygame.draw.polygon(plate, (8, 10, 16, alpha),
+                            [(bw // 2 - 3, bh + 3), (bw // 2 + 4, bh + 3),
+                             (bw // 2, bh + 6)])
+        plate.blit(surf, (pad, pad - 1))
+        screen.blit(plate, (x, y))
 
 
 def _render_portals(game, screen, ox, oy):

@@ -135,7 +135,12 @@ WAVE3_B = (
     SpawnOrder("stalker", SPAWN_POINTS[3], 3.0 * WAVE3_B_STAGGER),
     SpawnOrder("stalker", SPAWN_POINTS[0], 4.0 * WAVE3_B_STAGGER),
 )
-LOOT_COINS = {"stalker": (2, 1), "hexcaller": (3, 2), "acolyte": (4, 3)}
+LOOT_COINS = {
+    "stalker": (2, 1), "hexcaller": (3, 2), "acolyte": (4, 3),
+    "cinder": (3, 2), "bulwark": (6, 4), "siphon": (4, 3),
+    "splitter": (2, 1), "shardling": (1, 1), "hookline": (3, 2),
+    "deadbolt": (3, 2), "nexus": (5, 3),
+}
 HEART_HP = 25.0
 COIN_MAGNET_RADIUS = 100.0
 COIN_PICKUP_RADIUS = 18.0
@@ -383,6 +388,213 @@ WARDEN_ENRAGE_SPEED = 1.25  # × on enrage
 WARDEN_COLOR = (255, 96, 48)        # hot-iron accent
 WARDEN_ENRAGE_COLOR = (255, 46, 46)  # enraged red
 WARDEN_AURA_COLOR = (255, 150, 60)
+
+# --- Taunt captions (operator ask: small text above an enemy's head) ---
+# Each kind owns a personality line pool (enemies.py TAUNTS). A first
+# caption lands a couple of seconds after materialization, then one
+# every TAUNT_GAP_RANGE seconds; at most TAUNT_MAX_ACTIVE captions are
+# on screen at once so the floor never walls of text. The taunt RNG is
+# a private per-enemy Random seeded off the run seed — it never draws
+# from game.rng, so simulation determinism is untouched.
+TAUNT_TIME = 2.4               # caption on-screen seconds
+TAUNT_FIRST_RANGE = (2.0, 5.0)  # first greeting after materialization
+TAUNT_GAP_RANGE = (7.0, 13.0)   # gap between later captions
+TAUNT_MAX_ACTIVE = 2            # global simultaneous-caption cap
+TAUNT_RETRY = 1.0                # defer when another caption is live
+TAUNT_ELITE_INTERVAL_MULT = 0.75  # elites talk more
+
+# --- Cinder: unstable suicide racer (melee / exploder) ---
+CINDER_HP = 30
+CINDER_RADIUS = 11.0
+CINDER_COLOR = (255, 84, 54)      # ember crimson
+CINDER_WALK = 205.0
+CINDER_FUSE_RANGE = 62.0
+CINDER_FUSE_WINDUP = 0.50
+CINDER_BLAST_RADIUS = 74.0
+CINDER_BLAST_DAMAGE = 18.0
+CINDER_BLAST_KB = 260.0
+CINDER_DEATH_RADIUS = 40.0        # the dead-man's switch is smaller AND
+CINDER_DEATH_DAMAGE = 10.0        # shorter than blade reach: a melee
+                                  # kill at full extension stays safe
+CINDER_SCORCH_RADIUS = 46.0
+CINDER_SCORCH_LIFE = 3.0
+CINDER_SCORCH_TICK = 0.5
+CINDER_SCORCH_DAMAGE = 3.0
+CINDER_RECOVER = 0.40
+
+# --- Bulwark: shielded line-bot (tank melee) ---
+BULWARK_HP = 120
+BULWARK_RADIUS = 20.0
+BULWARK_COLOR = (96, 160, 255)    # steel blue
+BULWARK_WALK = 92.0
+BULWARK_SHIELD_REDUCTION = 0.55   # frontal damage cut while shielded
+BULWARK_SHIELD_FRONT_DOT = -0.20  # kb_dir·shield_dir at/below = frontal
+BULWARK_SHIELD_BREAK = 3.0        # stagger drops the shield this long
+BULWARK_SHOVE_RANGE = 84.0
+BULWARK_SHOVE_WINDUP = 0.55
+BULWARK_SHOVE_ACTIVE = 0.10
+BULWARK_SHOVE_ARC = 110.0
+BULWARK_SHOVE_RADIUS = 92.0
+BULWARK_SHOVE_DAMAGE = 16.0
+BULWARK_SHOVE_KB = 320.0
+BULWARK_SHOVE_CD = 1.7
+BULWARK_SHOVE_RECOVER = 0.55
+BULWARK_STRAFE_RADIUS = 110.0
+BULWARK_STRAFE_SPEED = 80.0
+
+# --- Siphon: leech caster (ranged drain beam) ---
+SIPHON_HP = 45
+SIPHON_RADIUS = 12.0
+SIPHON_COLOR = (255, 63, 164)     # neon pink
+SIPHON_WALK = 115.0
+SIPHON_RETREAT = 140.0
+SIPHON_STRAFE = 90.0
+SIPHON_RETREAT_BELOW = 210.0
+SIPHON_RETREAT_STOP = 280.0
+SIPHON_APPROACH_ABOVE = 470.0
+SIPHON_ENGAGE_LO = 230.0
+SIPHON_ENGAGE_HI = 430.0
+SIPHON_CORNERED_WALL = 40.0
+SIPHON_DRAIN_WINDUP = 0.55
+SIPHON_DRAIN_LOCK_AT = 0.60       # beam angle locks here (dodge window)
+SIPHON_BEAM_TIME = 1.4
+SIPHON_BEAM_LEN = 430.0
+SIPHON_BEAM_HW = 9.0
+SIPHON_BEAM_TICK = 0.35
+SIPHON_BEAM_DAMAGE = 5.0
+SIPHON_LEECH = 0.8                # healed per point of damage drained
+SIPHON_DRAIN_CD = 3.4
+SIPHON_DRAIN_RECOVER = 0.30
+SIPHON_EVADE_CHANCE = 0.55
+SIPHON_EVADE_RANGE = 200.0
+SIPHON_EVADE_TIME = 0.16
+SIPHON_EVADE_SPEED = 460.0
+SIPHON_EVADE_COOLDOWN = 1.3
+
+# --- Splitter: mitosis bruiser (melee, divides on death) ---
+SPLIT_HP = 55
+SPLIT_RADIUS = 15.0
+SPLIT_COLOR = (0, 255, 210)       # turquoise membrane
+SPLIT_WALK = 140.0
+SPLIT_ORBIT_SPEED = 150.0
+SPLIT_ORBIT_LO = 46.0
+SPLIT_ORBIT_HI = 84.0
+SPLIT_LASH_RANGE = 62.0
+SPLIT_LASH_WINDUP = 0.32
+SPLIT_LASH_ARC = 95.0
+SPLIT_LASH_RADIUS = 60.0
+SPLIT_LASH_DAMAGE = 9.0
+SPLIT_LASH_KB = 150.0
+SPLIT_LASH_CD = 1.3
+SPLIT_LASH_RECOVER = 0.35
+SPLIT_CHILDREN = 2
+SPLIT_CHILD_OFFSET = 26.0
+
+# --- Shardling: Splitter offspring (tiny fast melee; never in plans) ---
+SHARD_HP = 12
+SHARD_RADIUS = 8.0
+SHARD_COLOR = (140, 255, 230)
+SHARD_CHASE = 235.0
+SHARD_ORBIT = 205.0
+SHARD_ORBIT_LO = 34.0
+SHARD_ORBIT_HI = 64.0
+SHARD_FLIP_RANGE = (0.7, 1.2)
+SHARD_APPROACH_RANGE = 220.0
+SHARD_NIP_RANGE = 110.0
+SHARD_NIP_WINDUP = 0.22
+SHARD_NIP_SPEED = 430.0
+SHARD_NIP_TIME = 0.16
+SHARD_NIP_DAMAGE = 6.0
+SHARD_NIP_KB = 110.0
+SHARD_NIP_CD = 1.6
+SHARD_NIP_RECOVER = 0.30
+
+# --- Hookline: chain grappler (mid-range pull + bash) ---
+HOOK_HP = 60
+HOOK_RADIUS = 14.0
+HOOK_COLOR = (255, 208, 48)       # signal yellow
+HOOK_WALK = 135.0
+HOOK_STRAFE = 100.0
+HOOK_HOOK_LO = 150.0
+HOOK_HOOK_HI = 340.0
+HOOK_HOOK_WINDUP = 0.40
+HOOK_HOOK_RECOVER = 0.35
+HOOK_PROJ_SPEED = 480.0
+HOOK_PROJ_RADIUS = 6.0
+HOOK_PROJ_DAMAGE = 3.0
+HOOK_PULL_KB = 380.0              # the reel-in: strong pull toward it
+HOOK_PROJ_LIFETIME = 0.75
+HOOK_CD = 2.6
+HOOK_BASH_RANGE = 105.0
+HOOK_BASH_REACH = 32.0            # bash radius = chassis + reach
+HOOK_BASH_WINDUP = 0.42
+HOOK_BASH_ACTIVE = 0.12
+HOOK_BASH_DAMAGE = 14.0
+HOOK_BASH_KB = 230.0
+HOOK_BASH_CD = 1.8
+HOOK_BASH_RECOVER = 0.50
+HOOK_COMBO_WINDOW = 1.0           # bash follows a landed hook
+HOOK_EVADE_RANGE = 180.0
+HOOK_EVADE_CHANCE = 0.35
+HOOK_EVADE_TIME = 0.16
+HOOK_EVADE_SPEED = 300.0
+HOOK_EVADE_COOLDOWN = 1.0
+
+# --- Deadbolt: long-range marksman (ranged sniper) ---
+DEAD_HP = 34
+DEAD_RADIUS = 12.0
+DEAD_COLOR = (63, 224, 255)       # ice cyan
+DEAD_WALK = 105.0
+DEAD_RETREAT = 130.0
+DEAD_STRAFE = 85.0
+DEAD_RETREAT_BELOW = 290.0
+DEAD_RETREAT_STOP = 360.0
+DEAD_APPROACH_ABOVE = 560.0
+DEAD_CORNERED_WALL = 40.0
+DEAD_SCOPE_WINDUP = 0.95
+DEAD_SCOPE_LOCK_AT = 0.55         # laser lock; the rest is the dodge window
+DEAD_SHOT_RANGE = 640.0
+DEAD_SHOT_SPEED = 760.0
+DEAD_SHOT_RADIUS = 5.0
+DEAD_SHOT_DAMAGE = 15.0
+DEAD_SHOT_KB = 150.0
+DEAD_SHOT_LIFETIME = 1.1
+DEAD_SCOPE_CD = 3.2
+DEAD_SCOPE_RECOVER = 0.35
+DEAD_EVADE_CHANCE = 0.25
+DEAD_EVADE_RANGE = 220.0
+DEAD_EVADE_TIME = 0.15
+DEAD_EVADE_SPEED = 420.0
+DEAD_EVADE_COOLDOWN = 1.4
+
+# --- Nexus: summoner cantor (caster, chants Stalkers out of portals) ---
+NEXUS_HP = 50
+NEXUS_RADIUS = 13.0
+NEXUS_COLOR = (255, 240, 200)     # warm-white robe, gold halo
+NEXUS_WALK = 100.0
+NEXUS_RETREAT = 125.0
+NEXUS_STRAFE = 85.0
+NEXUS_RETREAT_BELOW = 230.0
+NEXUS_RETREAT_STOP = 300.0
+NEXUS_APPROACH_ABOVE = 480.0
+NEXUS_SUMMON_WINDUP = 0.70
+NEXUS_SUMMON_CD = 6.5
+NEXUS_SUMMON_OFFSET = (70.0, 130.0)
+NEXUS_SUMMON_MIN_DIST = 140.0     # never chant in the player's face
+NEXUS_ZAP_RANGE = 190.0
+NEXUS_ZAP_WINDUP = 0.40
+NEXUS_ZAP_SPEED = 340.0
+NEXUS_ZAP_RADIUS = 6.0
+NEXUS_ZAP_DAMAGE = 8.0
+NEXUS_ZAP_KB = 90.0
+NEXUS_ZAP_CD = 2.2
+NEXUS_ZAP_RECOVER = 0.25
+NEXUS_ZAP_LIFETIME = 1.2
+NEXUS_EVADE_CHANCE = 0.30       # the cantor warps a hop off a rusher
+NEXUS_EVADE_RANGE = 160.0
+NEXUS_EVADE_TIME = 0.16
+NEXUS_EVADE_SPEED = 430.0
+NEXUS_EVADE_COOLDOWN = 1.4
 
 # --- Colors (Night City retheme; spec §1-§5. Gameplay values above are
 # untouched — these are presentation constants only.) ---

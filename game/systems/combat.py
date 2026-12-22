@@ -13,7 +13,8 @@ Damage pipeline (§4, synthesized): final = base × rune_mult × riposte_mult
 """
 
 from .. import audio, config
-from ..mathx import circles_overlap, vadd, vlength, vsub, vscale, vunit
+from ..mathx import (circles_overlap, vadd, vdot, vlength, vsub, vscale,
+                     vunit)
 
 
 def _player_damage_mult(game) -> float:
@@ -65,6 +66,18 @@ def hit_enemy(game, target, damage, kb_dir, knockback=0.0, effects=(),
     if edge_lvl > 0:
         mult *= 1.0 + (config.RUNE_EDGE_MULT - 1.0) * edge_lvl
     dmg = damage * mult * _player_damage_mult(game)
+    # Directional shield (Bulwark): hits arriving from the side the plate
+    # faces are blunted while it holds. kb_dir points from the attacker
+    # toward the target, shield_dir points from the target toward the
+    # player, so a frontal hit lands at dot <= BULWARK_SHIELD_FRONT_DOT.
+    red = getattr(target, "shield_reduction", 0.0)
+    if red > 0.0 and getattr(target, "shielded", False):
+        sd = getattr(target, "shield_dir", None)
+        if (sd is not None and vlength(kb_dir) > 0.0
+                and vlength(sd) > 0.0
+                and vdot(vunit(kb_dir), vunit(sd))
+                <= config.BULWARK_SHIELD_FRONT_DOT):
+            dmg *= 1.0 - red
     target.hp -= dmg
     if knockback > 0.0 and vlength(kb_dir) > 0.0:
         target.kb = vadd(target.kb, vscale(vunit(kb_dir), knockback))
@@ -176,7 +189,8 @@ def update_status_timers(game, target, dt) -> None:
 
 
 def update_zones(game, dt) -> None:
-    """Flame-burst telegraphs and lingering comet zones."""
+    """Flame-burst telegraphs, lingering comet zones, and Cinder's
+    scorch pools."""
     for z in list(game.zones):
         if z["kind"] == "flame":
             z["delay"] -= dt
@@ -194,6 +208,27 @@ def update_zones(game, dt) -> None:
                     if e.alive and circles_overlap(z["pos"], z["radius"],
                                                    e.pos, e.radius):
                         tick_damage(game, e, z["tick_dmg"])
+                z["next"] += z["tick_every"]
+            if expired:
+                game.zones.remove(z)
+        elif z["kind"] == "scorch":
+            # Cinder's aftermath: quiet ember ticks, DoT-style like
+            # tick_damage — no hitstop/shake per tick, and standing
+            # in fire does not stack hits_taken (grading fairness).
+            z["life"] -= dt
+            z["next"] -= dt
+            expired = z["life"] <= 0.0
+            if not expired and z["next"] <= 0.0:
+                p = game.player
+                if p.alive and circles_overlap(z["pos"], z["radius"],
+                                               p.pos, p.radius):
+                    owner = z.get("owner")
+                    dealt = p.hurt(z["tick_dmg"]
+                                   * _enemy_damage_mult(game)
+                                   * getattr(owner, "dmg_mult", 1.0))
+                    if dealt > 0.0:
+                        game.fx.float_text(
+                            p.pos, str(int(round(dealt))), config.NUM_RED)
                 z["next"] += z["tick_every"]
             if expired:
                 game.zones.remove(z)
