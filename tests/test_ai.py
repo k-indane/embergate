@@ -103,6 +103,19 @@ def test_hexcaller_hold_fire_delays_windup_start():
     assert h.hold_fire_t > 0.0        # start delayed, then re-evaluated
 
 
+def test_hexcaller_orb_cooldown_is_the_doc_value():
+    # §6.2 pins the orb cooldown at 1.8 s. The windup entry must bank
+    # the doc value, not the base-class default.
+    g = make_game()
+    g.player.pos = (200.0, 360.0)
+    h = en.spawn_enemy(g, "hexcaller", (560.0, 360.0))  # dist 360, in band
+    _force_state(h, en.STRAFE)
+    h.decide(g)
+    assert h.state == en.WINDUP
+    assert abs(h.cds["orb"] - config.HEX_ORB_COOLDOWN) < 1e-9
+    assert config.HEX_ORB_COOLDOWN == 1.8  # the §6.2 table value
+
+
 def test_acolyte_charge_wall_stop_self_stagger():
     g = make_game()
     g.player.pos = (640.0, 360.0)

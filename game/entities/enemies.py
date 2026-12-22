@@ -578,6 +578,9 @@ class Hexcaller(Enemy):
     def _windup_duration(self, attack):
         return config.HEX_ORB_WINDUP
 
+    def _attack_cooldown(self, attack):
+        return config.HEX_ORB_COOLDOWN
+
     def _windup_held(self, game):
         """Mid-windup hold: paused while the player has i-frames and the
         windup is still below 60 % (§6.5.2)."""
