@@ -106,6 +106,7 @@ class Game:
             "perfect_dodges": 0,
             "hits_taken": 0,
             "dodges": 0,
+            "ricochets": 0,
             "coins": 0,
             "time": 0.0,
             "weapons_used": set(),

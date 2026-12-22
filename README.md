@@ -9,7 +9,9 @@ is documented in [docs/THEME_NIGHT_CITY.md](docs/THEME_NIGHT_CITY.md).
 
 The core verb is the **dodge**: every enemy attack is long, committed,
 and telegraphed. Dodge *through* one and you get i-frames, slow-mo, a
-+30% riposte buff, and a punish window on the attacker.
++30% riposte buff, and a punish window on the attacker. Dash *into* a
+Hexcaller's Soul Orb and it parries back at its caster — the ricochet
+angle follows your dash direction.
 
 ## Run
 

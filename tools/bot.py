@@ -93,6 +93,7 @@ def run_bot(seed=config.SEED, max_seconds=400.0):
         "perfect_dodges": st["perfect_dodges"],
         "hits_taken": st["hits_taken"],
         "dodges": st["dodges"],
+        "ricochets": st["ricochets"],
         "weapons_used": sorted(st["weapons_used"]),
         "player_hp": round(g.player.hp, 1),
         "ticks": g.ticks,

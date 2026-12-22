@@ -61,6 +61,8 @@ class Enemy:
     COLOR = (200, 200, 200)
     CHASSIS_TONE = theme.CHASSIS_AMBER_DARK
     EVADE_CHANCE_DEFAULT = 0.0
+    # Ranged kinds opt in: their projectiles parry off a dodge (§3.3).
+    RICOCHET_PROJECTILES = False
 
     def __init__(self, game, pos):
         self.game = game
@@ -501,12 +503,14 @@ class Enemy:
 
 class Hexcaller(Enemy):
     """Ranged caster (§6.2). Engage band 240-400, retreat below 220,
-    approach above 420; Soul Orb with a 70 % angle lock."""
+    approach above 420; Soul Orb with a 70 % angle lock — and a parryable
+    orb: a dodge bats it back at the caster (§3.3 dash parry)."""
 
     KIND = "hexcaller"
     COLOR = config.HEX_COLOR
     CHASSIS_TONE = theme.CHASSIS_VIOLET_DARK
     EVADE_CHANCE_DEFAULT = config.HEX_EVADE_CHANCE
+    RICOCHET_PROJECTILES = True
 
     def __init__(self, game, pos):
         super().__init__(game, pos)
@@ -610,6 +614,7 @@ class Hexcaller(Enemy):
             lifetime=config.HEX_ORB_LIFETIME,
             owner_ref=self,
             color=config.HEX_ORB_COLOR,
+            ricochet=self.RICOCHET_PROJECTILES,
         ))
         game.fx.burst(pos, config.HEX_ORB_COLOR, 4, life=0.15)
 

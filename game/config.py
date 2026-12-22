@@ -44,6 +44,15 @@ SLOWMO_TIMESCALE = 0.35
 SLOWMO_DURATION = 0.12
 WHIFF_PUNISH_RECOVER = 0.25
 
+# --- Dash parry / orb ricochet (§3.3) ---
+# A dodge into a `ricochet`-flagged enemy projectile (ranged kinds opt in
+# per kind; today only the Hexcaller Soul Orb) reflects it back at the
+# enemies instead of consuming it. The return direction reverses the
+# projectile's travel, then blends in the dodge direction and renormalizes
+# (projectiles.ricochet_direction). Blend < 1 guarantees the return always
+# keeps a component along the reversal — a parried orb is never sent onward.
+RICOCHET_DASH_BLEND = 0.6
+
 # --- Combat globals (§4) ---
 CHAIN_WINDOW = 0.45  # after hit N's recover ends, chain input still chains
 INPUT_BUFFER = 0.25  # early press stored this long, fires at legal moment

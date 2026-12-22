@@ -82,6 +82,7 @@ Facing angle = atan2(mouse − player center), updated every frame regardless of
 | Duration | 0.18 |
 | Speed during dodge | 720 (fixed; input ignored) → distance ≈ 130 px |
 | I-frames | Entire 0.18 duration (player takes 0 damage; enemy hitboxes pass through) |
+| Parry | Dodging into a `ricochet`-flagged enemy projectile (ranged orb — today the Hexcaller Soul Orb, §6.2) reflects it back at the enemies instead of consuming it (§3.3 dash parry) |
 | Cooldown | 0.55 from dodge **end** (Rune of Timing: 0.42) |
 | Cost | None (cooldown only; no stamina/mana anywhere in the demo) |
 | Cancel rules | LMB/RMB/Space input during first 0.12 of dodge is **buffered** and fires at dodge end. Attack input after t = 0.12 **cancels** the dodge early, ending i-frames immediately. The 0.55 cooldown starts at the cancel tick; the dodge duration is spent, not refunded. Dodge cannot be canceled by weapon switch. |
@@ -91,8 +92,9 @@ Facing angle = atan2(mouse − player center), updated every frame regardless of
 
 Condition: any enemy **damage event** overlaps the player circle while player i-frames are active, and the
 event instance has not already been consumed. A damage event is a melee active hitbox or an enemy projectile.
-A projectile that overlaps an i-frame player is consumed with no damage; its owner is credited the perfect
-dodge and the whiff-punish below.
+A projectile that overlaps an i-frame player is consumed with no damage — unless it is `ricochet`-flagged and
+the player is actively **dodging**, in which case the dash parry below reflects it instead; its owner is
+credited the perfect dodge and the whiff-punish below either way.
 
 Effect (all at once):
 
@@ -102,6 +104,27 @@ Effect (all at once):
 - **Riposte buff:** next player hit that lands deals **+30 %** damage (gold damage number). Buff expires 1.5 s after the perfect dodge or on consumption. One stack max.
 - **Whiff-punish (universal):** the dodged event's owner has its recovery extended by **+0.25 s**. If the owner of a dodged projectile is already past recovery, its next attack cooldown grows by 0.25 instead. Dodging away is safe; dodging through is scoring.
 - Counted in `perfect_dodges` stat.
+
+**Dash parry (orb ricochet).** Ranged enemies opt in per kind (`Enemy.RICOCHET_PROJECTILES`; today only the
+Hexcaller Soul Orb, §6.2). A `ricochet`-flagged projectile that overlaps a **dodging** player is not consumed:
+it reflects back at the enemies, and the perfect-dodge rewards above still fire for its owner. Mercy i-frames
+do not parry — outside an active dodge the orb is consumed as usual.
+
+Return direction (the parry vector) — `out = normalize(-travel_unit + 0.6 * dash_unit)`, the orb's travel
+reversal blended with the dodge direction (`RICOCHET_DASH_BLEND = 0.6`):
+
+- A dash along the orb's travel axis (head-on into it) returns the orb a full **180°**, straight back down
+  its inbound path.
+- A dash across the orb's path tilts the return toward the dash direction by atan(0.6) ≈ 31° off the
+  reversal — e.g. an orb traveling −x parried by a −y→+y dash returns toward +x, tilted under 90° off the
+  pure reversal. The dash direction and the orb's travel angle both feed the result.
+- Blend < 1 keeps the parry vector's component along the reversal positive: an orb is never sent onward
+  past the player.
+
+The parried orb keeps its speed and damage, flips to the player side (damages enemies through the normal
+projectile pipeline; pierce 0 — it dies on its first enemy hit), turns cyan like a player tracer, and its
+lifetime resets for the return trip. Counted in the `ricochets` stat; a cyan 6-spark burst (life 0.2, §8.3)
+marks the parry point.
 
 This is the interaction between dodge and enemy AI: enemies telegraph long (see §6), so a well-timed
 dodge both negates damage and converts it into offense. Enemies also react to dodges (§6.5).
@@ -276,12 +299,12 @@ States: `SPAWN` → `THINK` (decision tick every 0.15, staggered by enemy id off
 | APPROACH | dist > 420 | Move toward player at 120 + separation |
 | RETREAT | dist < 220 | Back away at 150 until dist > 300, then STRAFE; if cornered (wall within 40), switch to STRAFE |
 | STRAFE | 220 ≤ dist ≤ 420 | Orbit player tangentially at 95; orbit direction flips every rand(1.6, 2.4) |
-| WINDUP → ATTACK | In STRAFE/APPROACH, dist ∈ [240, 400], orb cooldown ready | **Soul Orb:** windup 0.55 (orb charges overhead, glow ring shrinks, thin aim line alpha 0.35). Tracks player until 70 % of windup, then **angle locks** (the dodge window). Fires orb: r 7, speed 380, damage 12, knockback 120. Cooldown 1.8 |
+| WINDUP → ATTACK | In STRAFE/APPROACH, dist ∈ [240, 400], orb cooldown ready | **Soul Orb:** windup 0.55 (orb charges overhead, glow ring shrinks, thin aim line alpha 0.35). Tracks player until 70 % of windup, then **angle locks** (the dodge window). Fires orb: r 7, speed 380, damage 12, knockback 120. Cooldown 1.8. The orb is `ricochet`-flagged: a dodge parries it back at the caster (§3.3) |
 | EVADE | Player dash detected within 240 (reaction delay 0.12 after dash start), evade cooldown ready | Perpendicular dash 90 px over 0.18 at 500; cooldown 1.2. 60 % chance; otherwise holds position |
 | Hold-fire rule | Player i-frames active and windup progress < 0.60 | Delay windup start by 0.25 and re-evaluate (enemies do not fire into dodges that haven't committed) |
 
 Read: the Hexcaller forces spacing discipline; its locked-angle orb is dodgeable by stepping perpendicular
-after the 70 % lock point.
+after the 70 % lock point — and parryable: a dash into the orb bats it back at the caster (§3.3).
 
 ### 6.3 Iron Acolyte — melee bruiser
 
@@ -334,6 +357,8 @@ a 0.70 punish window (0.45 recover + 0.25 whiff-punish) and feeds riposte.
    it is not just a "no-damage button".
 7. Attack tokens cap concurrent WINDUP entries at 2, and the EVADE rate limit is 2 per 4 s per enemy,
    so stacked waves stay readable and punishes stay available.
+8. Ranged orbs parry off a dodge (§3.3 dash parry): dodging into a `ricochet`-flagged projectile reflects
+it back at the enemies — dodging through a ranged attack converts it into offense.
 
 ### 6.6 Interpretation notes (resolved during build)
 
@@ -492,6 +517,7 @@ Stacking rule: a new freeze extends the current one up to a 0.09 cap (no runaway
 | Impact sparks | 8 | #FFE9B0 | 0.25 |
 | Enemy death burst | 14 + 3 slow wisps | enemy color | 0.40 |
 | Dodge afterimage | ghost sprite / 0.03 | cyan, alpha 0.45 → 0 | 0.25 |
+| Parry burst | 6 | #00E5FF (dash cyan) | 0.2 |
 | Burn ember (per tick) | 2 | #FF7A2A | 0.5 |
 | Comet impact | 24 + expanding shockwave ring | #FF9A3C | 0.5 |
 | Coin sparkle | 4 | #FFD700 | 0.3 |
@@ -675,6 +701,7 @@ Headless: pytest with `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`; synthetic i
 | Attack tokens | `test_ai.py` | 3 enemies ready to wind up at once → exactly 2 enter WINDUP; the third defers and keeps moving |
 | Dodge rate limit | `test_ai.py` | forced EVADE three times within 2 s → the third is suppressed |
 | Universal whiff-punish | `test_combat.py` | dodged Acolyte slam → recover +0.25; dodged Hexcaller orb → shooter recover +0.25, or next cooldown +0.25 when already recovering |
+| Orb ricochet (dash parry) | `test_ricochet.py` | head-on dash returns the orb 180°; cross dash tilts the return atan(0.6) toward the dash, under 90° off the reversal; the parried orb flips player-side, damages an enemy through the riposte pipeline, dies on first hit; unflagged projectiles and standing-player hits consume as before |
 | Damage pipeline | `test_combat.py` | Rune of Edge + riposte + Sunder on one hit = base × 1.20 × 1.30 × 1.25; identical across two seeded runs |
 | Dodge cancel cooldown | `test_dodge.py` | attack cancel at t > 0.12 → 0.55 cooldown starts at the cancel tick |
 | Full-run bot | `tools/bot.py` via pytest | autopilot (aim nearest, fire in range, dodge when enemy windup > 0.5 and dist < 150) completes 3 waves in ≤ 400 s sim time without crash; stats JSON emitted |
