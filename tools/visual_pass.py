@@ -293,7 +293,7 @@ def scene_run_end(out):
     g = Game(headless=True, seed=7, auto_waves=True)
     g.start_run()
     total = len(g.dungeon.nodes)
-    g.rooms_cleared = total
+    g._cleared_rooms = set(range(total))
     g.stats.update({
         "time": 168.4, "kills": 34, "coins": 142, "perfect_dodges": 6,
         "hits_taken": 2,

@@ -51,7 +51,7 @@ class SliderSpec:
 # each group carries the section header.
 SLIDERS: tuple[SliderSpec, ...] = (
     # RUN
-    SliderSpec("rooms", "Rooms in run", 4, 8, 1, 6, "RUN", FMT_INT,
+    SliderSpec("rooms", "Rooms in run", 4, 24, 1, 20, "RUN", FMT_INT,
                "Procedural rooms per run, start to boss"),
     # GENERATION
     SliderSpec("obstacle_density", "Obstacle density", 0.0, 1.0, 0.05, 0.55,
@@ -63,7 +63,7 @@ SLIDERS: tuple[SliderSpec, ...] = (
     # ENCOUNTERS
     SliderSpec("enemies_room1", "Enemies (room 1)", 2, 10, 1, 4,
                "ENCOUNTERS", FMT_INT, "Enemy count in the first room"),
-    SliderSpec("enemies_per_room", "Enemies / room", 0.0, 3.0, 0.5, 0.8,
+    SliderSpec("enemies_per_room", "Enemies / room", 0.0, 3.0, 0.5, 0.35,
                "ENCOUNTERS", FMT_1D, "Extra enemies added per room"),
     SliderSpec("waves_per_room", "Waves per room", 1, 3, 1, 2, "ENCOUNTERS",
                FMT_INT, "Spawn waves inside each room"),
@@ -72,7 +72,7 @@ SLIDERS: tuple[SliderSpec, ...] = (
     SliderSpec("boss_power", "Boss power", 0.5, 3.0, 0.1, 1.2, "ENCOUNTERS",
                FMT_X, "Warden HP and damage scale"),
     # DIFFICULTY
-    SliderSpec("difficulty_ramp", "Difficulty ramp", 0.0, 1.0, 0.05, 0.40,
+    SliderSpec("difficulty_ramp", "Difficulty ramp", 0.0, 1.0, 0.05, 0.30,
                "DIFFICULTY", FMT_PCT, "Enemy HP growth per room depth"),
     SliderSpec("enemy_hp_mult", "Enemy HP", 0.5, 2.0, 0.05, 1.0,
                "DIFFICULTY", FMT_PCT, "Global enemy health multiplier"),
@@ -98,16 +98,16 @@ GROUPS: tuple[str, ...] = tuple(
 class RunSettings:
     """One run's tunables. Defaults mirror config.py demo values."""
 
-    rooms: int = 6
+    rooms: int = 20
     obstacle_density: float = 0.55
     deco_density: float = 0.60
     room_size_variance: float = 0.50
     enemies_room1: int = 4
-    enemies_per_room: float = 0.8
+    enemies_per_room: float = 0.35
     waves_per_room: int = 2
     elite_chance: float = 0.20
     boss_power: float = 1.20
-    difficulty_ramp: float = 0.40
+    difficulty_ramp: float = 0.30
     enemy_hp_mult: float = 1.0
     enemy_dmg_mult: float = 1.0
     weapon_dmg_mult: float = 1.0

@@ -28,7 +28,7 @@ from game import config, settings as settings_mod
 from game.core import Game, State
 from game.entities import enemies as en
 from game.entities.pickups import Rune
-from game.mathx import vdist, vsub, vunit
+from game.mathx import vadd, vdist, vsub, vunit, vscale
 
 
 def _unit_toward(src, dst):
@@ -74,6 +74,57 @@ def _open_door_target(g, state=None):
     return best
 
 
+def _walk_to(g, state, target, inp):
+    """Move the player toward `target` with a progress-based stuck breaker.
+
+    Two failure modes on generated rooms: the player pinned against a
+    cover block (position never changes), and the player sliding along
+    a cover face while steering at a target on the far side (position
+    changes, distance-to-target never drops — oscillation). Track both:
+    if the target distance stops dropping for 1 s, or the position stops
+    changing for 0.5 s, commit to a ~0.6 s perpendicular detour burst
+    (alternating side each retry) that clears the cover's edge, then
+    resume. Shared by the cache and door phases (2026-12-21).
+    """
+    p = g.player
+    if target is None:
+        return
+    if state is None:
+        inp.move = _unit_toward(p.pos, target)
+        return
+    dist = vdist(p.pos, target)
+    last_dist = state.get("walk_last_dist")
+    if last_dist is not None and dist > last_dist - 1.0:
+        state["walk_stall"] = state.get("walk_stall", 0) + 1
+    else:
+        state["walk_stall"] = 0
+        state["walk_sidestep"] = 0
+    state["walk_last_dist"] = dist
+    last = state.get("walk_last_pos")
+    if last is not None and vdist(p.pos, last) < 0.5:
+        state["walk_stuck"] = state.get("walk_stuck", 0) + 1
+    else:
+        state["walk_stuck"] = 0
+    state["walk_last_pos"] = p.pos
+
+    d = vsub(target, p.pos)
+    u = vunit(d) if dist > 1.0 else (1.0, 0.0)
+    perp = (-u[1], u[0])
+    # committed detour burst: slide along/around the blocker
+    if state.get("walk_sidestep", 0) > 0:
+        state["walk_sidestep"] -= 1
+        inp.move = vscale(perp, state.get("walk_side", 1.0))
+        return
+    if state.get("walk_stall", 0) > 60 or state.get("walk_stuck", 0) > 30:
+        state["walk_side"] = -state.get("walk_side", 1.0)
+        state["walk_sidestep"] = 36          # ~0.6 s at 60 Hz
+        state["walk_stall"] = 0
+        state["walk_stuck"] = 0
+        inp.move = vscale(perp, state.get("walk_side", 1.0))
+        return
+    inp.move = _unit_toward(p.pos, target)
+
+
 def _drive(g, state=None):
     """Set one tick of bot input on the game's InputState. `state` is
     an optional per-run dict for the door-phase unstick heuristic."""
@@ -95,28 +146,13 @@ def _drive(g, state=None):
                  if isinstance(pk, Rune) and not pk.picked]
         if runes:
             target = min(runes, key=lambda r: vdist(r.pos, p.pos))
-            inp.move = _unit_toward(p.pos, target.pos)
+            _walk_to(g, state, target.pos, inp)
         return
 
     # Door phase: walk through the opening (§7.4 trigger band).
     if w.door_opened:
         target = _open_door_target(g, state)
-        if target is not None:
-            if state is not None:
-                last = state.get("last_pos")
-                if last is not None and vdist(p.pos, last) < 0.5:
-                    state["stuck"] = state.get("stuck", 0) + 1
-                else:
-                    state["stuck"] = 0
-                state["last_pos"] = p.pos
-                if state.get("stuck", 0) > 30:
-                    # Sidestep perpendicular to the approach for a tick.
-                    d = vsub(target, p.pos)
-                    u = vunit(d) if vdist(target, p.pos) > 1.0 else (1.0, 0.0)
-                    inp.move = (-u[1], u[0])
-                    state["stuck"] = 0
-                    return
-            inp.move = _unit_toward(p.pos, target)
+        _walk_to(g, state, target, inp)
         return
 
     # Combat phase.
@@ -132,6 +168,33 @@ def _drive(g, state=None):
     # room's enemies come to the player — keep that path unchanged).
     if g.dungeon is not None and vdist(nearest.pos, p.pos) > 420.0:
         inp.move = _unit_toward(p.pos, nearest.pos)
+    # Cover-deadlock breaker (bot robustness, 2026-12-21): standing and
+    # shooting into a cover block never opens the angle — a 20-room run
+    # surfaced rooms where the nearest foe parks behind cover and the
+    # bot makes zero damage progress forever. If the nearest foe's HP
+    # has not dropped for 2 s, flank: a diagonal approach slides along
+    # the cover (side flips every 0.5 s so walls cannot pin it) until
+    # the line opens. The windup-dodge rule below still overrides.
+    if state is not None:
+        hp_key = ("foe_hp", nearest.eid)
+        prev = state.get(hp_key)
+        if prev is not None and nearest.hp >= prev - 1e-6:
+            state["flat"] = state.get("flat", 0) + 1
+        else:
+            state["flat"] = 0
+            state["flank_t"] = 0
+        state[hp_key] = nearest.hp
+        if state.get("flat", 0) >= 120 and state.get("flank_t", 0) < 90:
+            state["flank_t"] = state.get("flank_t", 0) + 1
+            d = vsub(nearest.pos, p.pos)
+            u = vunit(d) if vdist(p.pos, nearest.pos) > 1.0 else (1.0, 0.0)
+            perp = (-u[1], u[0])
+            if state["flank_t"] % 30 == 1:
+                state["flank_side"] = -state.get("flank_side", 1.0)
+            side = state.get("flank_side", 1.0)
+            inp.move = vunit(vadd(u, vscale(perp, 0.8 * side)))
+        elif state.get("flank_t", 0) >= 90:
+            state["flank_t"] = 0  # flank expired: re-arm the flat timer
     # Dodge late windups inside 150 px, away from the threat (§11 rule).
     for e in foes:
         if (e.state == en.WINDUP and e.windup_total > 0.0
@@ -144,15 +207,18 @@ def _drive(g, state=None):
 
 def easy_settings():
     """The easy-settings profile (plan §7): fewer, softer enemies and a
-    tamer boss — enough to prove the full loop without skill-floor play."""
+    tamer boss — enough to prove the full loop without skill-floor play.
+    Retuned for the 20-room long run (2026-12-21 addendum): the old
+    margins were calibrated on 4-8 room runs, where chip damage over a
+    whole dungeon was a fraction of what 20 rooms impose."""
     s = settings_mod.defaults()
     s.enemies_room1 = 3
-    s.enemies_per_room = 0.4
+    s.enemies_per_room = 0.25
     s.elite_chance = 0.0
-    s.difficulty_ramp = 0.15
-    s.enemy_hp_mult = 0.8
-    s.enemy_dmg_mult = 0.6
-    s.player_hp = 100
+    s.difficulty_ramp = 0.12
+    s.enemy_hp_mult = 0.7
+    s.enemy_dmg_mult = 0.5
+    s.player_hp = 150
     s.boss_power = 0.7
     return s
 

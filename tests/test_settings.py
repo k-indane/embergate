@@ -50,7 +50,7 @@ def test_defaults_match_slider_specs():
 
 def test_snap_value_clamps_and_snaps_to_grid():
     spec = settings_mod.SPEC_BY_KEY["rooms"]
-    assert settings_mod.snap_value(spec, 99) == 8
+    assert settings_mod.snap_value(spec, 99) == 24
     assert settings_mod.snap_value(spec, 0) == 4
     assert settings_mod.snap_value(spec, 6.4) == 6  # step 1 grid
     spec2 = settings_mod.SPEC_BY_KEY["obstacle_density"]
@@ -62,7 +62,7 @@ def test_clamp_all_fixes_out_of_range_injection():
     s = settings_mod.RunSettings(rooms=99, enemy_hp_mult=-3.0,
                                  player_hp=1000.0)
     settings_mod.clamp_all(s)
-    assert s.rooms == 8
+    assert s.rooms == 24
     assert s.enemy_hp_mult == 0.5
     assert s.player_hp == 150
 
@@ -199,20 +199,20 @@ def test_r_resets_pending_settings():
     g.pending_settings.set("player_hp", 150)
     _post_key(pygame.K_r)
     g._pump_events()
-    assert g.pending_settings.rooms == 6
+    assert g.pending_settings.rooms == 20
     assert g.pending_settings.player_hp == 50
     pygame.quit()
 
 
 def test_mouse_click_sets_slider_and_drag_updates():
     g = Game(headless=True, show_menu=True)
-    track = ui.menu_slider_track_rect(0)  # rooms: 4..8
-    # click the middle -> 6 (grid snap); click the low end -> 4
+    track = ui.menu_slider_track_rect(0)  # rooms: 4..24
+    # click the middle -> 14 (grid snap); click the low end -> 4
     _post_mouse(pygame.MOUSEBUTTONDOWN, button=1,
                 pos=(track.centerx, track.centery))
     g._pump_events()
     assert g.menu_drag == 0
-    assert g.pending_settings.rooms == 6
+    assert g.pending_settings.rooms == 14
     _post_mouse(pygame.MOUSEBUTTONUP, button=1)
     g._pump_events()
     assert g.menu_drag is None
@@ -224,7 +224,7 @@ def test_mouse_click_sets_slider_and_drag_updates():
     _post_mouse(pygame.MOUSEMOTION, pos=(track.right, track.centery),
                 buttons=(1, 0, 0))
     g._pump_events()
-    assert g.pending_settings.rooms == 8
+    assert g.pending_settings.rooms == 24
     _post_mouse(pygame.MOUSEBUTTONUP, button=1)
     g._pump_events()
     pygame.quit()

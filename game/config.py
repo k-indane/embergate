@@ -158,6 +158,11 @@ DOOR_SHAKE = (3.0, 0.6)
 DOOR_MOTE_INTERVAL = 1.0      # light spill: 1 mote per second (§8.3)
 END_FADE_TIME = 0.6
 ROOM_FADE_TIME = 0.35         # room transition fade (one direction)
+# --- Supply posts (rooms 7/14/19) + the gatekeeper (long-run addendum) ---
+SHOP_DOOR_DELAY = 1.2         # a post opens its doors this long after entry
+SHOP_INTERACT_RANGE = 120.0   # player must be this close to trade
+WARDEN_GATEKEEPER_HP_MULT = 0.5   # the mid-run Warden is a scaled check
+WARDEN_GATEKEEPER_DMG_MULT = 0.7
 GRADE_S_TIME = 210.0
 GRADE_S_HITS = 2
 GRADE_A_TIME = 300.0

@@ -1,11 +1,23 @@
 """Run dungeon generation: the room graph and every room's RoomSpec.
 
 Plan contract (docs/PLAN_FULL_GAME.md §2): nodes live on a small grid
-(4x3); a biased random walk from the start cell carves the room tree
+(5x5); a biased random walk from the start cell carves the room tree
 (connected by construction); occasional side-branch edges give rooms
 multiple doors. Start = first cell, end = BFS-farthest cell (the boss
 room). Each edge becomes a door pair sharing one wall fraction
 (0.30-0.70) so both rooms' gaps sit at the same point along their wall.
+
+Long-run structure (REQUIREMENTS.md addendum, 2026-12-21): a run is
+~20 rooms. Every room carries a display number (1-based, ordered by BFS
+distance from start so depth reads as progression; the boss room is
+forced to the final number) and a kind:
+
+- ``start``      room 1 — the proven duel (combat waves)
+- ``combat``     the bulk of the run
+- ``shop``       supply posts at ~35% / ~70% / ~95% of the run — rooms
+                 7 / 14 / 19 of 20. No waves; the merchant trades coins.
+- ``gatekeeper`` the midpoint room — a scaled-down Warden
+- ``boss``       the final room — the Emberwright (cutscene + fight)
 
 Every room is fully procedural: size (variance slider), theme (four
 palettes, consecutive rooms avoid repeats), obstacles (density slider,
@@ -25,11 +37,16 @@ from . import config
 from .systems.scene import RoomSpec
 from .world import Door
 
-GRID_W, GRID_H = 4, 3
+GRID_W, GRID_H = 5, 5
+MAX_ROOMS = GRID_W * GRID_H - 1   # 24: the walk always leaves headroom
 DOOR_GAP = 96.0            # demo door width
 DOOR_CORNER_MARGIN = 60.0  # gap centre stays this far from room corners
 SIDE_BRANCH_P = 0.30       # extra-edge probability per candidate pair
 MAX_DOORS = 4
+
+# Supply-post placement (fractions of the run length). Of a 20-room
+# run: rooms 7 / 14 / 19. The gatekeeper guards the midpoint (n/2).
+SHOP_FRACTIONS = (0.35, 0.70, 0.95)
 
 OPP = {"top": "bottom", "bottom": "top",
        "left": "right", "right": "left"}
@@ -45,7 +62,7 @@ WALL = int(config.WALL_THICKNESS)
 MIN_PLAY_W, MIN_PLAY_H = 880, 500   # plan minimum fight area
 
 # Keep-out radii (px) used by obstacle/spawn placement.
-CENTER_KEEP_OUT = 70.0    # fight centre stays open (runes ring r=90)
+CENTER_KEEP_OUT = 100.0    # the rune ring (r=90) stays fully approachable
 SPAWN_KEEP_OUT = 56.0     # clear ground around every spawn point
 DOOR_ZONE_DEPTH = 130.0   # approach depth kept clear in front of doors
 DOOR_ZONE_PAD = 48.0      # gap +/- pad for the approach zone
@@ -61,6 +78,10 @@ class RoomNode:
     spec: RoomSpec
     # side -> neighbour index (tree or side-branch edges alike)
     neighbors: dict = field(default_factory=dict)
+    # room kind: start | combat | shop | gatekeeper | boss
+    kind: str = "combat"
+    # 1-based display number (start = 1, boss = the run length)
+    number: int = 0
 
 
 @dataclass
@@ -75,6 +96,14 @@ class Dungeon:
 
     def node(self, index):
         return self.nodes[index]
+
+    def kind(self, index):
+        """The room kind of one node ('combat' when unset)."""
+        return getattr(self.nodes[index], "kind", "combat")
+
+    def number(self, index):
+        """The 1-based display number of one node."""
+        return self.nodes[index].number
 
     def entry_side(self, index):
         """The wall side the player enters `index` from (None for start)."""
@@ -121,7 +150,7 @@ def _random_walk(rng, n_rooms):
                             and nb not in vset):
                         options.append((cell, dname, nb))
             if not options:
-                break  # grid exhausted (impossible: 12 cells >= 8 rooms)
+                break  # grid exhausted (impossible: 25 cells >= 24 rooms)
             current, last_side, nb = rng.choice(options)
         else:
             straight = [c for c in cands if c[1] == last_side]
@@ -137,9 +166,13 @@ def _random_walk(rng, n_rooms):
     return start, visited, parent, edges
 
 
-def _side_branches(rng, visited, edges):
+def _side_branches(rng, visited, edges, max_extra=None, forbidden=()):
     """Add side-branch/loop edges between grid-adjacent visited cells
-    that the tree did not connect (plan §2: some rooms get 2-4 doors)."""
+    that the tree did not connect (plan §2: some rooms get 2-4 doors).
+
+    `max_extra` caps the total added edges (long runs stay tree-like so
+    progression reads); `forbidden` cells never take a side-branch door
+    — the boss room is a dead-end destination, never a shortcut target."""
     tree_pairs = set()
     for (cell, _side, nb) in edges:
         tree_pairs.add((cell, nb))
@@ -150,25 +183,52 @@ def _side_branches(rng, visited, edges):
     for (cell, side, nb) in edges:
         degree[cell] = degree.get(cell, 0) + 1
         degree[nb] = degree.get(nb, 0) + 1
+    added = 0
     for cell in visited:
         for dname, (dx, dy) in DIRS.items():
             nb = (cell[0] + dx, cell[1] + dy)
             if nb not in vset or (cell, nb) in tree_pairs:
                 continue
+            if cell in forbidden or nb in forbidden:
+                continue
             if degree.get(cell, 0) >= MAX_DOORS or degree.get(nb, 0) >= MAX_DOORS:
                 continue
+            if max_extra is not None and added >= max_extra:
+                return out
             if rng.random() < SIDE_BRANCH_P:
                 out.append((cell, dname, nb))
+                added += 1
                 degree[cell] = degree.get(cell, 0) + 1
                 degree[nb] = degree.get(nb, 0) + 1
     return out
 
 
 def _build_graph(rng, n_rooms):
-    """Full graph: cells, tree, side branches, start/end."""
+    """Full graph: cells, tree, side branches, start/end.
+
+    Long runs stay tree-like: side branches are capped (max(2, n//6)
+    extra edges) and the tentative boss cell is forbidden as an
+    endpoint, so the final gate is reachable only through the tree.
+    """
     start, visited, parent, edges = _random_walk(rng, n_rooms)
-    edges.extend(_side_branches(rng, visited, edges))
-    # BFS-farthest cell over the TREE = boss room (plan §2).
+    # Tentative boss cell (tree-only BFS) so side branches never touch it.
+    adj0 = {}
+    for (cell, _side, nb) in edges:
+        adj0.setdefault(cell, []).append(nb)
+        adj0.setdefault(nb, []).append(cell)
+    dist0 = _bfs_dist(adj0, start, n_rooms)
+    tentative_end = max(dist0, key=lambda c: dist0[c])
+    max_extra = max(2, n_rooms // 6)
+    edges.extend(_side_branches(rng, visited, edges, max_extra=max_extra,
+                                forbidden=(tentative_end,)))
+    # Airtight dead end: if the full-graph boss differs from the
+    # tentative one, drop any side-branch edge touching it — the final
+    # room keeps exactly its tree door.
+    tree_set = set()
+    for c, (fc, _s) in parent.items():
+        tree_set.add((fc, c))
+        tree_set.add((c, fc))
+    # BFS-farthest cell over the FULL graph = boss room (plan §2).
     adj = {}
     for (cell, _side, nb) in edges:
         adj.setdefault(cell, []).append(nb)
@@ -182,6 +242,23 @@ def _build_graph(rng, n_rooms):
                 dist[nb] = dist[cur] + 1
                 queue.append(nb)
     end = max(dist, key=lambda c: dist[c])
+    if end != tentative_end:
+        edges = [e for e in edges
+                 if not ((e[0] == end or e[2] == end)
+                         and (e[0], e[2]) not in tree_set)]
+        adj = {}
+        for (cell, _side, nb) in edges:
+            adj.setdefault(cell, []).append(nb)
+            adj.setdefault(nb, []).append(cell)
+        dist = {start: 0}
+        queue = [start]
+        while queue:
+            cur = queue.pop(0)
+            for nb in adj.get(cur, ()):
+                if nb not in dist:
+                    dist[nb] = dist[cur] + 1
+                    queue.append(nb)
+        end = max(dist, key=lambda c: dist[c])
     return start, end, parent, edges, adj, visited
 
 
@@ -298,7 +375,9 @@ def _place_obstacles(rng, spec, keep_outs):
             x1, y1 = x0 + w, y0 + h
             mx, my = (x0 + x1) / 2.0, (y0 + y1) / 2.0
             half = math.hypot(w, h) / 2.0
-            if math.hypot(mx - cx, my - cy) < 80.0 + half * 0.5:
+            # The rect's nearest corner must stay outside the rune ring
+            # (centre keep-out = ring radius + half-diagonal).
+            if math.hypot(mx - cx, my - cy) < CENTER_KEEP_OUT + 10.0 + half:
                 continue
             if (zone_hit(x0, y0, 0) or zone_hit(x1, y1, 0)
                     or zone_hit(mx, my, 0)):
@@ -385,7 +464,13 @@ def _flood_valid(spec, circles, rects, reach_points):
 
 
 def _spawn_points(rng, spec, keep_outs):
-    """4-6 spawn sites near walls/corners, clear of doors and the entry."""
+    """4-6 spawn sites near walls/corners, clear of doors and the entry.
+
+    Separation relaxes 170 -> 120 -> 80 px; if the room is still short
+    of four, the remaining slots fill in with separation waived (door
+    approaches and bounds always hold), so the count contract never
+    depends on room luck.
+    """
     l, t, r, b = spec.play
     inset = 100.0
     mid_x, mid_y = (l + r) / 2.0, (t + b) / 2.0
@@ -399,7 +484,13 @@ def _spawn_points(rng, spec, keep_outs):
     rng.shuffle(slots)
     points = []
     n_target = rng.randint(4, 6)
-    for min_sep in (170.0, 120.0):  # relax separation if crowded
+
+    def zone_hit(x, y):
+        return any(z0 - 26.0 <= x <= z1 + 26.0
+                   and zy0 - 26.0 <= y <= zy1 + 26.0
+                   for z0, zy0, z1, zy1 in zones)
+
+    for min_sep in (170.0, 120.0, 80.0):  # relax separation if crowded
         for (sx, sy) in slots:
             if len(points) >= n_target:
                 break
@@ -407,14 +498,26 @@ def _spawn_points(rng, spec, keep_outs):
             y = sy + rng.uniform(-22.0, 22.0)
             x = max(l + 40.0, min(r - 40.0, x))
             y = max(t + 40.0, min(b - 40.0, y))
-            if any(z0 - 26.0 <= x <= z1 + 26.0 and zy0 - 26.0 <= y <= zy1 + 26.0
-                   for z0, zy0, z1, zy1 in zones):
+            if zone_hit(x, y):
                 continue
             if any(math.hypot(x - px, y - py) < min_sep for px, py in points):
                 continue
             points.append((x, y))
         if len(points) >= 4:
             break
+    if len(points) < 4:
+        # Last resort: fill remaining slots, separation waived.
+        for (sx, sy) in slots:
+            if len(points) >= 4:
+                break
+            x = max(l + 40.0, min(r - 40.0, sx))
+            y = max(t + 40.0, min(b - 40.0, sy))
+            if zone_hit(x, y):
+                continue
+            if any(math.hypot(x - px, y - py) < 40.0
+                   for px, py in points):
+                continue
+            points.append((x, y))
     return tuple(points)
 
 
@@ -443,6 +546,56 @@ def _make_doors(spec_width, spec_height, rx, ry, edge_fracs, sides):
     return doors
 
 
+def _bfs_dist(adj, start, n_rooms):
+    """BFS distance from start over the full graph (tree + side edges)."""
+    dist = {start: 0}
+    queue = [start]
+    while queue:
+        cur = queue.pop(0)
+        for nb in adj.get(cur, ()):
+            if nb not in dist:
+                dist[nb] = dist[cur] + 1
+                queue.append(nb)
+    return dist
+
+
+def _assign_labels(n_rooms, start, end, dist):
+    """Display numbers + per-room kinds (dungeon addendum, 2026-12-21).
+
+    Numbers order rooms by BFS distance from start (visit index breaks
+    ties) so depth reads as progression; the boss room is forced to the
+    final number. Supply posts sit at SHOP_FRACTIONS of the run (rooms
+    7/14/19 of 20); the gatekeeper guards the midpoint when that slot
+    is free. Pure function of the graph — no RNG.
+    """
+    order = sorted(range(n_rooms), key=lambda i: (dist[i], i))
+    numbers = {i: pos + 1 for pos, i in enumerate(order)}
+    last = order[-1]
+    if last != end:
+        # The boss room always carries the final number.
+        numbers[last], numbers[end] = numbers[end], numbers[last]
+    num_to_idx = {v: k for k, v in numbers.items()}
+
+    kinds = {i: "combat" for i in range(n_rooms)}
+    kinds[start] = "start"
+    kinds[end] = "boss"
+    shop_nums = set()
+    for f in SHOP_FRACTIONS:
+        num = int(f * n_rooms + 0.5)          # round half up
+        # Clamp into [2, n-1]: never the start (1) or the boss (n).
+        num = max(2, min(n_rooms - 1, num))
+        shop_nums.add(num)
+    for num in shop_nums:
+        idx = num_to_idx.get(num)
+        if idx is not None and kinds[idx] == "combat":
+            kinds[idx] = "shop"
+    mid = max(2, min(n_rooms - 1, int(n_rooms / 2.0 + 0.5)))
+    mid_idx = num_to_idx.get(mid)
+    if mid_idx is not None and kinds[mid_idx] == "combat":
+        kinds[mid_idx] = "gatekeeper"
+    return numbers, kinds
+
+
 # --- public entry point -------------------------------------------------------
 
 def generate_dungeon(seed, settings):
@@ -453,7 +606,7 @@ def generate_dungeon(seed, settings):
     """
     master = int(seed) & 0xFFFFFFFF
     rng = _node_rng(master, -1, 0)   # graph-level stream
-    n_rooms = max(4, min(8, int(settings.rooms)))
+    n_rooms = max(4, min(MAX_ROOMS, int(settings.rooms)))
     start, end, parent, edges, adj, visited = _build_graph(rng, n_rooms)
     # Index cells in visit order: start first, then walk order.
     cell_to_index = {cell: i for i, cell in enumerate(visited)}
@@ -472,6 +625,14 @@ def generate_dungeon(seed, settings):
         key = (min(cell, nb), max(cell, nb))
         side_fracs[ia][side] = fracs[key]
         side_fracs[ib][OPP[side]] = fracs[key]
+
+    # Display numbers + room kinds (long-run addendum): BFS distance
+    # from start orders the rooms; the boss room takes the last number.
+    # dist/_assign_labels speak in room indices, the graph in cells.
+    dist_cells = _bfs_dist(adj, start, len(visited))
+    dist = {cell_to_index[c]: d for c, d in dist_cells.items()}
+    numbers, kinds = _assign_labels(len(visited), cell_to_index[start],
+                                    cell_to_index[end], dist)
 
     # Node seeds + themes (consecutive-avoid uses visit order).
     nodes = []
@@ -505,7 +666,8 @@ def generate_dungeon(seed, settings):
                 nb_cell = (cell[0] + dx, cell[1] + dy)
                 neighbors[dname] = cell_to_index[nb_cell]
         nodes.append(RoomNode(index=i, gx=cell[0], gy=cell[1],
-                              spec=spec, neighbors=neighbors))
+                              spec=spec, neighbors=neighbors,
+                              kind=kinds[i], number=numbers[i]))
 
     # Second pass: obstacles + spawns need the finished specs.
     for i, node in enumerate(nodes):

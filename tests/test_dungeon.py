@@ -25,7 +25,7 @@ def make_dungeon(seed=7, **overrides):
 
 @pytest.mark.parametrize("seed", [1, 7, 42, 99, 1234])
 def test_graph_shape(seed):
-    for rooms in (4, 5, 6, 8):
+    for rooms in (4, 5, 6, 8, 12, 20):
         d = make_dungeon(seed, rooms=rooms)
         assert len(d.nodes) == rooms
         assert d.start == 0                      # start is room 0
@@ -69,6 +69,43 @@ def test_entry_side_faces_parent():
         pidx, side = parent
         # The entry side of room i must connect back to its parent.
         assert d.nodes[i].neighbors.get(side) == pidx
+
+
+# --- long-run labels: numbers + room kinds (2026-12-21 addendum) -------------
+
+@pytest.mark.parametrize("seed", [1, 7, 42, 99])
+def test_room_numbers_are_a_permutation(seed):
+    d = make_dungeon(seed, rooms=20)
+    numbers = sorted(n.number for n in d.nodes)
+    assert numbers == list(range(1, 21))         # every number exactly once
+    assert d.number(d.start) == 1                # start is room 1
+    assert d.number(d.end) == 20                 # boss is the last room
+
+
+@pytest.mark.parametrize("seed", [1, 7, 42, 99])
+def test_shop_and_gatekeeper_placement(seed):
+    d = make_dungeon(seed, rooms=20)
+    assert d.kind(d.start) == "start"
+    assert d.kind(d.end) == "boss"
+    shops = sorted(n.number for n in d.nodes if n.kind == "shop")
+    assert shops == [7, 14, 19]                  # the operator's rooms
+    gate = [n.number for n in d.nodes if n.kind == "gatekeeper"]
+    assert gate == [10]                          # the midpoint Warden
+    # kinds are disjoint: no room is both a shop and the gatekeeper
+    assert not (set(shops) & set(gate))
+
+
+def test_kinds_scale_with_short_runs():
+    d = make_dungeon(7, rooms=6)
+    assert d.kind(d.start) == "start" and d.kind(d.end) == "boss"
+    shops = sorted(n.number for n in d.nodes if n.kind == "shop")
+    assert shops == [2, 4, 5]        # 35/70/95% of 6, clamped inside
+    gate = [n.number for n in d.nodes if n.kind == "gatekeeper"]
+    assert gate == [3]               # midpoint of 6
+    # A 4-room run is too short for a gatekeeper (the slot is a shop).
+    d4 = make_dungeon(7, rooms=4)
+    assert [n.number for n in d4.nodes if n.kind == "gatekeeper"] == []
+    assert sorted(n.number for n in d4.nodes if n.kind == "shop") == [2, 3]
 
 
 def test_door_pairs_share_wall_fraction():

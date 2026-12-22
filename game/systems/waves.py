@@ -32,23 +32,33 @@ RUNE_KEYS = ("edge", "haste", "timing")
 
 
 class WaveDirector:
-    """Room director. Two modes:
+    """Room director. Modes:
 
     - demo (``plan=None``): the frozen trial room — three scripted waves
       from config.WAVES, tranche B on wave 3, walk-through ends the run.
-    - generated (``plan`` given): one room of a dungeon run — waves come
-      from the encounter plan (docs/PLAN_FULL_GAME.md §3), the final
-      wave opens the Ember Cache, and walking through an open door hands
-      the run to the Game's room transition. The boss room's walk-through
-      ends the run in victory instead.
+    - generated (``plan`` given, room_kind "combat"/"start"): one room
+      of a dungeon run — waves come from the encounter plan
+      (docs/PLAN_FULL_GAME.md §3), the final wave opens the Ember
+      Cache, and walking through an open door hands the run to the
+      Game's room transition.
+    - gatekeeper (``room_kind="gatekeeper"``): the midpoint Warden
+      fight. Same cache-and-go flow as a combat room — walking out
+      continues the run.
+    - shop (``room_kind="shop"``): a supply post. No waves, no cache;
+      the doors open shortly after entry and the merchant trades.
+    - boss (``room_kind="boss"``): the final room. Walking through an
+      open door ends the run in victory.
     """
 
-    def __init__(self, game, enabled=True, plan=None, boss_room=False,
+    def __init__(self, game, enabled=True, plan=None, room_kind="combat",
                  room_count=1):
         self.game = game
         self.enabled = enabled
         self.plan = plan
-        self.boss_room = boss_room
+        self.room_kind = room_kind
+        self.boss_room = room_kind in ("boss", "gatekeeper")
+        self.shop_room = room_kind == "shop"
+        self.final_room = room_kind == "boss"
         self.room_count = room_count
         self.phase = PHASE_IDLE
         self.wave = 0            # 1-based; tranche B keeps 3
@@ -69,6 +79,11 @@ class WaveDirector:
         self.end_fade_t = 0.0
         self.victory = False
         self.ended = False
+        if self.shop_room:
+            # A supply post has no encounter: the doors simply open a
+            # moment after entry, and the room counts as cleared.
+            self.door_delay_t = config.SHOP_DOOR_DELAY
+            game.mark_room_cleared()
 
     def _wave_count(self):
         return 3 if self.plan is None else len(self.plan)
@@ -100,16 +115,21 @@ class WaveDirector:
         p = g.player
         door = g.arena.door_through(p.pos)
         if door is not None:
-            if self.plan is None or self.boss_room:
-                if self.boss_room and self.plan is not None:
-                    # Boss room cleared: the run is complete.
-                    g.rooms_cleared = g.room_index + 1
+            if self.shop_room:
+                # Supply post: walking out continues the run.
+                g.begin_room_transition(door)
+            elif self.plan is None or self.final_room:
+                # Demo walk-through, or the final boss room cleared.
                 self.victory = True
                 self.end_fade_t = config.END_FADE_TIME
             else:
-                # Generated room: hand the run to the room transition.
+                # Generated room or gatekeeper: hand the run to the
+                # room transition.
                 g.begin_room_transition(door)
             return
+
+        if self.shop_room:
+            return  # no waves, no cache: _tick_door runs above
 
         ph = self.phase
         if ph == PHASE_IDLE:
@@ -154,7 +174,14 @@ class WaveDirector:
         self.next_order = 0
         self.wave_start = g.stats["time"]
         if n == 1:
-            self.banner_text = f"WAVE 1 / {self._wave_count()}"
+            if self.room_kind == "gatekeeper":
+                self.banner_text = "THE GATEKEEPER"
+                self.sub_banner_text = "THE WARDEN HOLDS THE MID-GATE"
+                self.sub_banner_t = config.BANNER_TIME + 0.8
+            elif self.room_kind == "boss":
+                self.banner_text = "FINAL ROOM"
+            else:
+                self.banner_text = f"WAVE 1 / {self._wave_count()}"
             self.banner_t = config.BANNER_TIME
 
     def _tick_spawning(self, now):
@@ -227,6 +254,7 @@ class WaveDirector:
         """Final wave of a room cleared: coin burst, then the Ember
         Cache (demo called this the wave-3 clear)."""
         g = self.game
+        g.mark_room_cleared()
         audio.play("wave_clear")
         # Coin burst: every remaining drop collects (§7.3).
         for pk in list(g.pickups):

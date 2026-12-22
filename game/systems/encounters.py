@@ -22,6 +22,19 @@ BOSS_ADD_DELAY = 0.8
 ROOM_KINDS = ("stalker", "hexcaller", "acolyte", "cinder", "bulwark",
               "siphon", "splitter", "hookline", "deadbolt", "nexus")
 
+# The final room's boss (room N of the run). The long-run addendum
+# (2026-12-21) swaps this to the Emberwright; final_plan is the single
+# funnel every run's last room reads from.
+FINAL_BOSS_KIND = "warden"
+
+
+def final_plan(settings, spawn_points, rng):
+    """The final room: the run's ultimate boss plus a light add
+    trickle. One wave — the boss's phase transitions are its second
+    act; its own summons (if any) ride on the phase changes."""
+    return boss_plan(settings, spawn_points, rng,
+                     kind=FINAL_BOSS_KIND, add_count=2)
+
 
 def composition_weights(room_index, is_boss=False):
     """Kind weights shift with depth: stalkers dominate the early rooms;
@@ -95,18 +108,25 @@ def room_plan(settings, room_index, spawn_points, rng):
     return plan
 
 
-def boss_plan(settings, spawn_points, rng):
-    """Final room: the Warden plus reduced adds (plan §3). One wave —
-    the boss's enrage phase is the room's second act."""
+def boss_plan(settings, spawn_points, rng, kind="warden", add_count=None):
+    """Boss room: one boss plus reduced adds (plan §3). One wave — the
+    boss's enrage/phase transitions are the room's second act.
+
+    `kind` picks the boss chassis (the Warden guards the gatekeeper
+    room; the final room runs its own plan — see final_plan).
+    `add_count` overrides the reduced-add budget (None = the classic
+    enemies_room1-scaled trickle).
+    """
     points = list(spawn_points)
     rng.shuffle(points)
-    adds = max(2, int(float(settings.enemies_room1) * 0.5))
-    wave = [SpawnOrder("warden", points[0], 0.0)]
+    if add_count is None:
+        add_count = max(2, int(float(settings.enemies_room1) * 0.5))
+    wave = [SpawnOrder(kind, points[0], 0.0)]
     weights = composition_weights(0, is_boss=True)
     kinds = tuple(weights)
     wts = [weights[k] for k in kinds]
-    for j in range(adds):
-        kind = rng.choices(kinds, weights=wts, k=1)[0]
+    for j in range(add_count):
+        k = rng.choices(kinds, weights=wts, k=1)[0]
         pt = points[(j + 1) % len(points)]
-        wave.append(SpawnOrder(kind, pt, BOSS_ADD_DELAY + j * WAVE_STAGGER))
+        wave.append(SpawnOrder(k, pt, BOSS_ADD_DELAY + j * WAVE_STAGGER))
     return [tuple(wave)]

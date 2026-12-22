@@ -1121,6 +1121,7 @@ class Warden(IronAcolyte):
     CHASSIS_TONE = theme.CHASSIS_AMBER_DARK
     EVADE_CHANCE_DEFAULT = 0.0
     VOICE = "voice_warden"
+    BAR_NAME = "THE WARDEN"
     # The gate itself: terse, monumental, final.
     TAUNTS = (
         "I am the gate",
@@ -1143,6 +1144,13 @@ class Warden(IronAcolyte):
         self.dmg_mult = config.WARDEN_DMG_MULT * self.power
         self.boss = True
         self.enraged = False
+        # Gatekeeper room (mid-run): a scaled-down check, not the final
+        # gate itself — less HP, softer hits (long-run addendum).
+        if getattr(game, "gatekeeper", False):
+            self.hp *= config.WARDEN_GATEKEEPER_HP_MULT
+            self.max_hp = self.hp
+            self._last_hp = self.hp
+            self.dmg_mult *= config.WARDEN_GATEKEEPER_DMG_MULT
 
     def update(self, game, dt):
         super().update(game, dt)

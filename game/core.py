@@ -25,7 +25,7 @@ from .mathx import Vec2
 from .systems import combat, ui
 from .systems.atmosphere import Atmosphere
 from .systems.camera import Shake
-from .systems.encounters import boss_plan, room_plan
+from .systems.encounters import boss_plan, final_plan, room_plan
 from .systems.fx import FX
 from .systems.scene import Scene, spec_from_config
 from .systems.waves import WaveDirector
@@ -103,7 +103,15 @@ class Game:
         # (doors, obstacles, play rect). Without start_run() the game
         # stays on the frozen demo room; a run swaps in dungeon specs.
         self.dungeon = None
-        self.rooms_cleared = 0
+        # Run progress: rooms entered and rooms fully cleared (the end
+        # screen reports cleared/total; a shop counts on entry).
+        self._visited_rooms: set = set()
+        self._cleared_rooms: set = set()
+        # Mid-run Warden scaling (gatekeeper room) + shop/cutscene state
+        # (supply posts, final-room intro). Set per room by _load_room.
+        self.gatekeeper = False
+        self.shop = None
+        self.cutscene = None
         spec = spec_from_config(seed_val)
         self.arena = Arena(spec)
         self.scene = Scene(spec)
@@ -175,11 +183,21 @@ class Game:
 
     @property
     def boss_enemy(self):
-        """The living Warden for the HUD boss bar (None otherwise)."""
+        """The living boss for the HUD boss bar (None otherwise)."""
         for e in self.enemies:
             if getattr(e, "boss", False) and e.alive:
                 return e
         return None
+
+    @property
+    def rooms_cleared(self):
+        """Distinct rooms fully cleared this run (shops count on entry)."""
+        return len(self._cleared_rooms)
+
+    def mark_room_cleared(self, index=None):
+        """Record one room as cleared (idempotent per room)."""
+        idx = self.room_index if index is None else index
+        self._cleared_rooms.add(idx)
 
     # --- Run flow: dungeon, rooms, transitions (plan §2) -------------------
 
@@ -192,7 +210,8 @@ class Game:
         if settings is not None:
             self.settings = settings_mod.clamp_all(settings.snapshot())
         self.dungeon = generate_dungeon(self.run_seed, self.settings)
-        self.rooms_cleared = 0
+        self._visited_rooms = set()
+        self._cleared_rooms = set()
         self.transition_phase = None
         self.transition_t = 0.0
         self._next_room = None
@@ -213,15 +232,24 @@ class Game:
         self.state = State.PLAY
 
     def _room_plan(self, index):
-        """(wave plan, is_boss) for one dungeon room. The plan rng is a
-        dedicated (run seed, index)-derived stream — never game.rng."""
+        """(wave plan, is_boss) for one dungeon room, dispatched by the
+        room's kind (start/combat -> generated plan; gatekeeper -> the
+        Warden; boss -> the final boss; shop -> no encounter). The plan
+        rng is a dedicated (run seed, index)-derived stream — never
+        game.rng."""
         if self.dungeon is None:
             return None, False
         node = self.dungeon.node(index)
+        kind = node.kind
+        if kind == "shop":
+            return None, False
         spec = node.spec
         rng = random.Random(self.run_seed ^ (0x9E3779B1 * (index + 1)))
-        if index == self.dungeon.end:
-            return boss_plan(self.settings, spec.spawn_points, rng), True
+        if kind == "boss":
+            return final_plan(self.settings, spec.spawn_points, rng), True
+        if kind == "gatekeeper":
+            return boss_plan(self.settings, spec.spawn_points, rng,
+                             add_count=2), True
         return room_plan(self.settings, index, spec.spawn_points, rng), \
             False
 
@@ -233,8 +261,13 @@ class Game:
         self.room_index = index
         if self.dungeon is not None:
             spec = self.dungeon.node(index).spec
+            kind = self.dungeon.kind(index)
         else:
             spec = spec_from_config(self.run_seed)
+            kind = "combat"
+        self._visited_rooms.add(index)
+        self.gatekeeper = (kind == "gatekeeper")
+        self.shop = None       # supply-post state is built in M2 wiring
         self.arena = Arena(spec)
         self.scene = Scene(spec)
         self.scene.bake()
@@ -270,7 +303,7 @@ class Game:
         p.pos = self.arena.resolve(spot, p.radius)
         plan, boss = self._room_plan(index)
         self.waves = WaveDirector(
-            self, enabled=self._auto_waves, plan=plan, boss_room=boss,
+            self, enabled=self._auto_waves, plan=plan, room_kind=kind,
             room_count=(len(self.dungeon.nodes)
                         if self.dungeon is not None else 1))
 
@@ -284,7 +317,6 @@ class Game:
             door.side)
         if next_index is None:
             return  # no neighbour on this side: stay put (defensive)
-        self.rooms_cleared = self.room_index + 1
         self._next_room = (next_index, OPP[door.side])
         self.transition_phase = "out"
         self.transition_t = config.ROOM_FADE_TIME

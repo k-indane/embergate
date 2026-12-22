@@ -122,15 +122,23 @@ def draw_transition(game, s):
 
 
 def _draw_run_hud(game, s):
-    """Room counter + Warden boss bar (dungeon runs only)."""
+    """Room counter + boss bar (dungeon runs only). Room labels read
+    the node's kind: supply posts, the gatekeeper, and the final room
+    each get their own call-out; combat rooms show ROOM n/total."""
     if game.dungeon is None:
         return
     w = config.WINDOW_WIDTH
     total = len(game.dungeon.nodes)
-    if game.room_index == game.dungeon.end:
+    node = game.dungeon.node(game.room_index)
+    kind = node.kind
+    if kind == "shop":
+        label = f"SUPPLY POST {node.number}/{total}"
+    elif kind == "boss":
         label = "FINAL ROOM"
+    elif kind == "gatekeeper":
+        label = f"GATEKEEPER — ROOM {node.number}"
     else:
-        label = f"ROOM {game.room_index + 1}/{total}"
+        label = f"ROOM {node.number}/{total}"
     surf = theme.neon_text("industrial", 22, label, theme.ICE_WHITE,
                            glow=theme.NEON_CYAN)
     s.blit(surf, (w // 2 - surf.get_width() // 2, 8))
@@ -140,17 +148,24 @@ def _draw_run_hud(game, s):
         bx = w // 2 - bw // 2
         by = 42
         frac = max(0.0, min(1.0, boss.hp / max(1e-6, boss.max_hp)))
-        fill = (config.WARDEN_ENRAGE_COLOR
-                if getattr(boss, "enraged", False)
-                else config.WARDEN_COLOR)
+        fill = getattr(boss, "bar_color", None)
+        if fill is None:
+            fill = (config.WARDEN_ENRAGE_COLOR
+                    if getattr(boss, "enraged", False)
+                    else config.WARDEN_COLOR)
         pygame.draw.rect(s, (30, 14, 12), (bx, by, bw, bh))
         fw = int(bw * frac)
         pygame.draw.rect(s, fill, (bx, by, fw, bh))
         pygame.draw.rect(s, theme.lighten(fill, 0.35), (bx, by, fw, 2))
+        # phase-threshold ticks: the bar shows where acts break
+        for mark in getattr(boss, "PHASE_MARKS", ()):
+            tx = bx + int(bw * max(0.0, min(1.0, mark)))
+            pygame.draw.line(s, (10, 12, 16), (tx, by - 2),
+                             (tx, by + bh + 2), 2)
         pygame.draw.rect(s, theme.STEEL_EDGE,
                          (bx - 2, by - 2, bw + 4, bh + 4), 1)
         name = theme.font("industrial", 15).render(
-            "THE WARDEN", True, (255, 214, 186))
+            getattr(boss, "BAR_NAME", "THE WARDEN"), True, (255, 214, 186))
         s.blit(name, (bx, by + bh + 5))
 
 

@@ -82,7 +82,9 @@ def test_transition_moves_player_to_next_room():
     _force_walkthrough(g, door)
     g.step()
     assert g.transition_phase == "out"
-    assert g.rooms_cleared == 1
+    # rooms_cleared counts fully cleared rooms; a forced walk-through
+    # skips the encounter, so nothing is cleared yet.
+    assert g.rooms_cleared == 0
     for _ in range(300):
         g.step()
         if g.transition_phase is None:
@@ -105,7 +107,11 @@ def test_transition_moves_player_to_next_room():
         assert y > b - 120 and abs(x - entry_door.center) < 1.0
     # Fresh room state: no entities, new director, doors locked again.
     assert not g.enemies and not g.portals and not g.pickups
-    assert g.waves.plan is not None
+    kind = g.dungeon.kind(g.room_index)
+    if kind == "shop":
+        assert g.waves.shop_room and g.waves.plan is None
+    else:
+        assert g.waves.plan is not None
     assert not g.waves.door_opened
     assert all(not d.open for d in g.arena.doors)
 
@@ -161,7 +167,8 @@ def test_boss_room_walkthrough_wins():
     _force_walkthrough(g, g.arena.doors[0])
     g.step()
     assert g.waves.victory
-    assert g.rooms_cleared == end + 1
+    # The test jumps straight to the boss room: only it is cleared.
+    assert g.rooms_cleared == 1
     for _ in range(120):
         g.step()
         if g.state is State.END:
