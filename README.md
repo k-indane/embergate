@@ -61,7 +61,7 @@ graded — S demands ≤ 210 s and ≤ 2 hits taken.
 ## Verify
 
 ```bash
-.venv/Scripts/python -m pytest tests/ -q              # 84 headless tests
+.venv/Scripts/python -m pytest tests/ -q              # headless test suite
 .venv/Scripts/python tools/bot.py                     # autopilot → stats JSON
 .venv/Scripts/python tools/visual_pass.py --out DIR   # 7 §11 frames → PNGs
 ```
