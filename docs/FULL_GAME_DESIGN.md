@@ -23,17 +23,25 @@ dodge economy, enemy archetypes, game feel) stays in
    portals → clear all waves → Ember Cache (pick 1 of 3 runes; the same
    rune stacks, cap level 3) → all exit doors open → walk through any
    → fade → next room. The player re-enters through the matching door
-   on the opposite wall.
-4. **Final room** — the Warden + reduced adds. Clearing it opens the
-   doors; walking out ends the run in victory with the graded report.
+   on the opposite wall. Rooms are numbered and typed (§10): supply
+   posts skip waves entirely — their doors open a moment after entry —
+   and the run's midpoint carries a gatekeeper.
+4. **Final room** — the Emberwright (§10): the doors seal, an intro
+   cutscene plays, and the smith himself spawns when it ends. Clearing
+   him opens the doors; walking out ends the run in victory with the
+   graded report.
 5. **Death** — end screen, run report, grade.
 
 ## 2. Map generation (Cult-of-the-Lamb-ish)
 
-- Nodes live on a 4×3 grid. A biased random walk from the start cell
-  carves the room tree (connected by construction); side-branch edges
-  (p = 0.30 per candidate pair) give rooms 2-4 doors. Start = first
-  cell; end = full-graph BFS-farthest cell (the boss room).
+- Nodes live on a 5×5 grid (up to 24 rooms). A biased random walk from
+  the start cell carves the room tree (connected by construction);
+  side-branch edges (p = 0.30 per candidate pair, capped at
+  max(2, rooms//6) extras) give rooms 2-4 doors — and no side branch
+  may touch the boss cell, so the final gate is a guaranteed dead end.
+  Start = first cell; end = full-graph BFS-farthest cell (the boss
+  room). Every node carries its 1-based room number and kind (§10.1);
+  numbers order rooms by BFS depth from the start.
 - Each edge becomes a door pair sharing one wall fraction (0.30-0.70,
   per-edge RNG) so both rooms' gaps sit at the same point along their
   wall. Gap width 96 px (demo value), clamped clear of corner modules.
@@ -76,11 +84,16 @@ is never touched, so baking can never drift the simulation.
 - **Status ramp**: enemy HP × (1 + ramp × 0.25 × room_index) on top of
   the global HP slider; enemy damage runs through the global damage
   slider. Later rooms hit harder and take longer, gradually.
-- **The Warden** (final room): an oversized Iron Acolyte chassis —
-  slam + charge inherited, no dodging. HP = ACOL_HP × status ramp ×
-  6 × `boss_power`; damage × `boss_power`. At 50% HP it **enrages**:
-  +30% damage, +25% speed, red shift, stinger. The HUD shows a boss
-  bar (enrage tint) and the FINAL ROOM label.
+- **The Warden** (gatekeeper room, §10.1): an oversized Iron Acolyte
+  chassis — slam + charge inherited, no dodging. The mid-run slot
+  scales him to half HP and 0.7× damage (`WARDEN_GATEKEEPER_*`) — a
+  check, not the run's end. At 50% HP it **enrages**: +30% damage,
+  +25% speed, red shift, stinger. The HUD shows a boss bar (enrage
+  tint).
+- **The Emberwright** (final room, §10.3): three acts, seven moves,
+  ~1.5× the Warden's HP at default settings — the run's ultimate
+  check. The final room's wave plan carries no orders; the intro
+  cutscene spawns him (§10.4).
 - **Grade** scales with run length: S ≤ 45 s/room and ≤ 2 hits,
   A ≤ 65 s/room, B ≤ 95 s/room, else C. The end screen reports rooms
   cleared, time, kills, coins, dodges, hits, weapons.
@@ -94,16 +107,16 @@ mid-run menu edit can never leak into a live simulation.
 
 | Group | Key | Range | Default |
 |---|---|---|---|
-| RUN | rooms | 4-8 | 6 |
+| RUN | rooms | 4-24 | 20 |
 | GENERATION | obstacle_density | 0-100% | 55% |
 | GENERATION | deco_density | 0-100% | 60% |
 | GENERATION | room_size_variance | 0-100% | 50% |
 | ENCOUNTERS | enemies_room1 | 2-10 | 4 |
-| ENCOUNTERS | enemies_per_room | 0-3 | 0.8 |
+| ENCOUNTERS | enemies_per_room | 0-3 | 0.35 |
 | ENCOUNTERS | waves_per_room | 1-3 | 2 |
 | ENCOUNTERS | elite_chance | 0-100% | 20% |
 | ENCOUNTERS | boss_power | 50-300% | 120% |
-| DIFFICULTY | difficulty_ramp | 0-100% | 40% |
+| DIFFICULTY | difficulty_ramp | 0-100% | 30% |
 | DIFFICULTY | enemy_hp_mult | 50-200% | 100% |
 | DIFFICULTY | enemy_dmg_mult | 50-200% | 100% |
 | COMBAT | weapon_dmg_mult | 50-200% | 100% |
@@ -128,23 +141,27 @@ level.
 
 | File | Role |
 |---|---|
-| `game/dungeon.py` | room graph, per-room specs, keep-outs, flood-fill |
-| `game/systems/encounters.py` | budgets, composition, elites, boss plan |
+| `game/dungeon.py` | room graph, per-room specs, keep-outs, flood-fill, room numbers + kinds (§10.1) |
+| `game/systems/encounters.py` | budgets, composition, elites, boss plans, final-room kind |
 | `game/world.py` | Arena from spec: any-side doors, circle+rect collision |
 | `game/systems/scene.py` | procedural bake: gaps, themes, dressing, gates |
 | `game/settings.py` | RunSettings + slider specs + session instance |
-| `game/core.py` | start_run, _load_room, transitions, boss bar source |
-| `game/systems/waves.py` | room director (demo + generated modes) |
+| `game/core.py` | start_run, _load_room, transitions, boss bar source, cutscene freeze |
+| `game/systems/waves.py` | room director (demo + generated + room-kind modes) |
+| `game/systems/shop.py` | supply posts: FENCE-9, deterministic stock, trade panel (§10.2) |
+| `game/systems/cutscene.py` | final-room intro: fixed dialogue script, letterbox, skip (§10.4) |
 
 ## 8. Verification
 
-- `pytest tests/ -q` — 210 tests: demo gates unchanged plus dungeon,
-  encounters, run-flow, settings, and roster suites.
+- `pytest tests/ -q` — 257 tests: demo gates unchanged plus dungeon,
+  encounters, run-flow, settings, roster, shop, and Emberwright suites.
 - `tools/bot.py` — demo gate (victory, frozen room) and
-  `--full --easy` (whole dungeon, Warden included, victory gate).
-- `tools/visual_pass.py --out DIR` — 14 frames including generated
-  rooms, the Warden, non-right doors, the transition fade, the
-  run-report end screen, and the roster parade.
+  `--full --easy` (whole 20-room dungeon: supply posts, gatekeeper
+  and the Emberwright included; victory + purchase gate).
+- `tools/visual_pass.py --out DIR` — 18 frames including generated
+  rooms, the supply post + trade panel, the intro cutscene, the
+  Emberwright (acts 1 and 3), non-right doors, the transition fade,
+  the run-report end screen, and the roster parade.
 - Determinism: same seed + settings → identical state across room
   transitions (`tests/test_determinism.py`, `tests/test_run_flow.py`).
 
@@ -229,3 +246,157 @@ and the state hash are untouched (`tests/test_roster.py` pins this).
 | `game/entities/projectiles.py` | `pull` flag for the hook weight |
 | `tools/visual_pass.py` | frame 14: the roster parade |
 | `tests/test_roster.py` | per-kind contract tests + caption lifecycle |
+
+## 10. The 20-room addendum (2026-12-21)
+
+Operator ask: ~20 rooms per run, supply shops at rooms 7 / 14 / 19,
+and a room-20 ultra-hard unique boss — harder than any boss before —
+with a designed character, extensive dialogue against the player
+character, unique moves, an entry cutscene, and enough HP for a
+decently long fight.
+
+### 10.1 Numbered rooms and kinds
+
+`dungeon._assign_labels` is a pure function of the graph (no RNG): it
+numbers every node 1-based by BFS depth from the start (visit index
+breaks ties; the boss room is forced to the final number) and assigns
+each room a kind:
+
+| Kind | Default-20 slot | Slot rule | Content |
+|---|---|---|---|
+| start | 1 | always | the proven duel (unchanged) |
+| shop | 7, 14, 19 | `round(f × rooms)` for f ∈ {0.35, 0.70, 0.95}, clamped to [2, n−1] | supply post (§10.2) — no waves, no cache |
+| gatekeeper | 10 | `round(rooms / 2)`, clamped to [2, n−1], only when the slot is free | the Warden at half strength (§4) |
+| boss | 20 | the BFS-farthest cell | the Emberwright (§10.3) |
+| combat | the rest | — | waves → cache → doors |
+
+Slots compute from the run length, so short runs still read as runs:
+a 4-room run gets one shop, one gate, one boss (clamped to distinct
+interior cells). The graph grew to a 5×5 grid (up to 24 rooms), side
+branches cap at `max(2, rooms//6)`, and no side branch may touch the
+boss cell — the final gate is a guaranteed dead end (§2). The HUD
+shows the room number and kind; shop doors open `SHOP_DOOR_DELAY`
+(1.2 s) after entry, boss rooms seal for the cutscene (§10.4).
+
+### 10.2 Supply posts (rooms 7 / 14 / 19)
+
+FENCE-9, the fence bot, holds court at the room centre: a striped
+awning stall (pink/steel stripes on 5 px poles), a rim-lit hooded
+vendor, a backed SUPPLY sign, goods on the counter. Safe room — no
+waves, no cache; the doors open 1.2 s after entry. E inside 120 px
+opens the trade panel; the sim clock freezes (State.SHOP); 1-6 / click
+buys, E / Esc closes.
+
+Fixed six-row catalog (layout stability); stock is assigned per post
+by `make_shop` from a private stream seeded off (run seed, room
+index) — never game.rng:
+
+| Row | Item | Cost | Effect | Base stock |
+|---|---|---|---|---|
+| 1 | EMBER TONIC | 15 | restore 30 HP | 2 |
+| 2 | ASH PLATING | 30 | +10 max HP (run-long), restore 10 | 1 |
+| 3 | FORGE WHETSTONE | 35 | +8% weapon damage (run-long) | 1 |
+| 4 | EMBER SHARD | 25 | +1 Edge rune (cap 3) | one rune row |
+| 5 | HASTE COIL | 25 | +1 Haste rune (cap 3) | per post, |
+| 6 | TIMING GEAR | 25 | +1 Timing rune (cap 3) | rotating by seed |
+
+Run-long bonuses funnel through single points — `game.bonus_max_hp`
+(player max HP) and `game.bonus_dmg_mult` (combat damage) — the same
+discipline as the settings sliders. Every purchase increments
+`stats["purchases"]`, surfaced in the bot JSON: a zero count is
+positive evidence the economy cannot drift the baseline, and the gate
+asserts ≥ 1 purchase across a full run.
+
+### 10.3 The Emberwright — the final boss
+
+The smith who forged every gate in the run. A unique chassis (not a
+reskin): furnace torso over a crucible core, pulsing molten veins,
+anvil pauldrons with gold top edges, a smith's helm with a vertical
+slit of fire-light, the forge-hammer with an animated swing (raised
+through windups, fallen through slams), and the orbiting gate-frames
+of every door the runner broke. Forge-gold over dark iron; the last
+act runs white-hot — heated hull tint, burning rim, radiating heat
+rings, wide white core.
+
+HP = ACOL_HP × status ramp × 9 × `boss_power` (~1.5× the Warden at
+default settings — a deliberately long fight); damage × 1.15 ×
+`boss_power`. He does not dodge (evade 0) — he tanks. Three acts:
+**THE REFORGING** at 66%, **WHITE-HOT** at 33% (cooldowns ×0.65,
+speed ×1.15); the boss bar shows both thresholds as PHASE_MARKS
+ticks. Act breaks land as stingers (burst + ring + shake + toll) with
+a spoken line.
+
+| # | Move | Act | Shape | Numbers |
+|---|---|---|---|---|
+| 1 | Anvil Slam | 1+ | hammer sweep — sector melee | 0.62 s windup; r112 / 100° arc; 17 dmg; KB 280; cd 2.6 |
+| 2 | Gate-Shard Volley | 1+ | parryable fan of forge shards — a dodge bats them back (§3.3) | 0.50 s windup; 5/7/9 shards per act; 64° fan; 380 px/s; 9 dmg |
+| 3 | Temper Strike | 1+ | committed dash trailing fire; the wall stop staggers him (the charge's punish contract) | 240-520 px trigger; 0.45 s windup; 520 px/s; 14 dmg; scorch trail r34, 3/0.5 s |
+| 4 | Forge Nova | 2+ | the crucible vents: an expanding ring bands the room; dodge i-frames pass through | 0.80 s windup; r→330 over 0.95 s; 26 px band; 15 dmg |
+| 5 | Shard Call | 2+ | the orbiting gate-frames give birth to shard sentinels | 2 per call; alive cap 3; cd 9 s |
+| 6 | Meteor Forge | 3 | the hall's sky rains forged metal; telegraphed impacts leave ember pools | 0.70 s windup; 6 impacts; fuses 0.9-2.4 s; r55 / 12 dmg; scorch r42, 3/0.5 s, 2.6 s |
+| 7 | The Making | <15% | once per fight: after a slam, 60% chance to wind up again immediately | the hammer chain |
+
+Every meteor impact routes through the full `damage_player` funnel —
+dodge i-frames eat it, a perfect dodge earns the whiff-punish.
+Impacts and scorch pools are zone state (`combat.update_zones`),
+drawn as forged-metal rings with fuse countdowns.
+
+**Dialogue.** The smith's voice is scripture and workshop — measured,
+respectful of strength, not cruel: the keeper of the last gate. An
+8-line taunt pool, act-break lines ("I will reforge what you unmade."
+/ "You have been very loud, runner. Let me make you quiet."), and a
+death line ("carry it well. — the last gate opens.") ride the roster's
+caption system (§9.3).
+
+**RNG contract.** Committed AI rolls (the meteor chance, The Making's
+chain) draw from the run's seeded RNG like every other enemy
+commitment; the meteor spread and all dialogue/taunt lines draw from
+the private per-enemy stream seeded off the run seed — visual spread
+and chatter never shift the simulation's RNG timeline.
+
+Loot: `LOOT_COINS["emberwright"] = (8, 5)` — the final boss pays like
+one; the room-clear coin burst sweeps it up with the rest.
+
+### 10.4 The intro cutscene
+
+Walking into room 20 seals the doors: the hall darkens (veil ramp),
+the anvil's glow rises at the centre, and the Emberwright speaks —
+six fixed beats (no RNG) of dialogue against the runner. The runner,
+silent for the whole run, gets one designed exchange with the final
+boss:
+
+| # | Speaker | Line | Seconds |
+|---|---|---|---|
+| 1 | EMBERWRIGHT | So. The little hand that unmade my gates. | 3.2 |
+| 2 | RUNNER | You built these halls. | 2.4 |
+| 3 | EMBERWRIGHT | I forged every door you walked through. Twenty rooms of fire and stubbornness — and you unwrote them with a repeater and nerve. | 4.6 |
+| 4 | RUNNER | Doors are meant to open. | 2.4 |
+| 5 | EMBERWRIGHT | Yes. That is what I love about them. And you, runner — you are my last gate. Walk through me, if you can. | 4.6 |
+| 6 | EMBERWRIGHT | The anvil does not ask the metal. STAND. | 2.4 |
+
+Then the hammer strike (white-gold flash + shake + toll), the name
+card — "THE EMBERWRIGHT / Smith of the Last Gate — keeper of every
+door you broke" — and the fight. Letterbox bars with forge-gold trim,
+caption plates colour-keyed per speaker, an on-screen skip hint
+(E / Space / Enter / Esc). The sim is frozen while the cutscene runs
+(only cutscene, fx and camera tick), so beat timing is exact and
+frames reproducible. The final room's wave plan carries no orders
+(`final_plan` → one empty wave); `core._spawn_final_boss`
+materializes the Emberwright at the anvil the moment the cutscene
+ends, and the director's empty wave still drives the CLEARING → cache
+→ doors flow after the kill.
+
+### 10.5 Code map (addendum)
+
+| File | Role |
+|---|---|
+| `game/dungeon.py` | 5×5 grid, room numbers + kinds, side-branch cap, boss dead end (§10.1) |
+| `game/systems/shop.py` | supply posts: FENCE-9 stall, deterministic stock, trade panel (§10.2) |
+| `game/systems/cutscene.py` | final-room intro: fixed script, letterbox, captions, skip (§10.4) |
+| `game/entities/enemies.py` | the Emberwright: chassis, 3 acts, 7 moves, dialogue (§10.3) |
+| `game/systems/encounters.py` | `FINAL_BOSS_KIND`, gatekeeper scaling, empty final plan |
+| `game/systems/combat.py` | meteor/scorch zone state; run-long damage bonus funnel |
+| `game/systems/waves.py` | room-kind director modes (shop door delay, kind banners) |
+| `game/audio.py` | shop cues + Emberwright voice/move cues (all synthesized) |
+| `tools/visual_pass.py` | frames 15-18: supply post, trade panel, cutscene, white-hot act |
+| `tests/test_shop.py`, `tests/test_emberwright.py` | the addendum contract suites |

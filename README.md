@@ -1,9 +1,11 @@
 # EMBERGATE — Full Game
 
 A top-down 2D action roguelite inspired by Ember Knights. Clear a
-procedurally generated dungeon — a map of 4-8 connected rooms with
-doors on any wall — through gradual difficulty, a 10-enemy bestiary
-with elite variants, and a Warden boss skill check in the final room.
+procedurally generated dungeon — a map of up to 24 connected rooms
+(default 20) with doors on any wall — through gradual difficulty, a
+10-enemy bestiary with elite variants, supply posts at rooms 7 / 14 /
+19, a mid-run Warden gatekeeper, and the Emberwright: the smith who
+forged every gate, waiting behind the last one.
 Python + pygame-ce with procedural art and runtime-synthesized audio
 only — the repo is self-contained. The street theme kit (modular
 floor/perimeter/prop modules, baked-room rendering) is documented in
@@ -66,8 +68,9 @@ it with the Comet (×1.25).
 
 Ten distinct street-tech enemies share the asphalt — each with its own
 telegraphs, personality taunts that pop up over its head, and a
-synthesized voice trill. The Warden remains the boss: an oversized Iron
-Acolyte.
+synthesized voice trill. Two bosses stand between you and the exit:
+the Warden (an oversized Iron Acolyte) guards the midpoint, and the
+Emberwright holds the last gate.
 
 | Enemy | Role | Signature |
 |---|---|---|
@@ -81,7 +84,8 @@ Acolyte.
 | **Hookline** | grappler | chain reel-in, then a 360° bash |
 | **Deadbolt** | sniper | laser-sight windup, fast parryable shot |
 | **Nexus** | summoner | chants Stalkers out of portals |
-| **Warden** | boss | the oversized Acolyte; enrages at half health |
+| **Warden** | gatekeeper | the oversized Acolyte; half strength mid-run; enrages at half health |
+| **Emberwright** | final boss | the smith of the last gate; 3 acts, 7 moves, a spoken intro |
 
 New kinds join the mix as the run deepens (rooms 2-5); room 1 stays the
 proven duel. Elites roll on any kind from room 2.
@@ -95,18 +99,25 @@ boss power, difficulty ramp, HP/damage multipliers and player stats.
 Tune the run before you start; values persist across restarts, R
 resets them.
 
-Each run generates a dungeon: a walked room graph (default 6 rooms,
-slider 4-8) with doors on any wall — some rooms have 2-4. Every room
-is generated fresh: size, theme (street / night market / transit /
-foundry), obstacles, floor dressing, spawn points, and its enemy plan
-(count grows per room, composition shifts with depth, elites appear
-from room 2). Clear a room's waves, choose one of three runes from the
-Ember Cache (runes stack, up to level 3), and walk through any open
-door to the next room.
+Each run generates a dungeon: a walked room graph (default 20 rooms,
+slider 4-24) with doors on any wall — some rooms have 2-4. Every room
+carries its number and kind: **supply posts** at rooms 7 / 14 / 19
+(safe rooms — FENCE-9 trades your coins for tonics, plating,
+whetstones and rune shards), a **gatekeeper** Warden at the midpoint,
+and the final boss at the end. Every room is generated fresh: size,
+theme (street / night market / transit / foundry), obstacles, floor
+dressing, spawn points, and its enemy plan (count grows per room,
+composition shifts with depth, elites appear from room 2). Clear a
+room's waves, choose one of three runes from the Ember Cache (runes
+stack, up to level 3), and walk through any open door to the next
+room.
 
-The final room is the skill check: **the Warden** — an oversized,
-telegraphed bruiser that enrages at half health. Beat it, walk out,
-and get graded (S demands ≤ 45 s per room and ≤ 2 hits taken).
+The final room is the skill check: walking in seals the doors, an
+intro cutscene plays, and **the Emberwright** — the smith who forged
+every gate in the run — rises from the anvil. Three acts, seven
+moves, and far more health than any boss before: a deliberately long
+fight for the run's last gate. Beat him, walk out, and get graded
+(S demands ≤ 45 s per room and ≤ 2 hits taken).
 
 ## Verify
 
@@ -114,7 +125,7 @@ and get graded (S demands ≤ 45 s per room and ≤ 2 hits taken).
 .venv/Scripts/python -m pytest tests/ -q              # headless test suite
 .venv/Scripts/python tools/bot.py                     # autopilot → stats JSON
 .venv/Scripts/python tools/bot.py --full --easy       # whole-dungeon victory gate
-.venv/Scripts/python tools/visual_pass.py --out DIR   # 14 frames → PNGs
+.venv/Scripts/python tools/visual_pass.py --out DIR   # 18 frames → PNGs
 ```
 
 Contract: [REQUIREMENTS.md](REQUIREMENTS.md) (full-game addendum).

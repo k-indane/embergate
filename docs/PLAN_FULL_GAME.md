@@ -166,3 +166,46 @@ Application points (single funnel each, no scattered reads):
   extended across a room transition).
 - Negative probes: obstacle flood-fill (no sealed rooms), door keep-outs,
   settings clamping, elite/boss scaling actually applied.
+
+---
+
+## 8. The 20-room addendum — build history (2026-12-21)
+
+Operator ask (second addendum): ~20 rooms per run, supply shops at
+rooms 7 / 14 / 19, and a room-20 ultra-hard unique boss — a designed
+character with detailed art, extensive dialogue against the player
+character, unique moves, an entry cutscene, and enough HP for a
+decently long fight. Contract: REQUIREMENTS.md "20-room addendum";
+design: FULL_GAME_DESIGN.md §10.
+
+| Milestone | Scope | Verification | Commit |
+|---|---|---|---|
+| M1 | 20-room runs: 5×5 grid, rooms slider 4-24 (default 20), numbered rooms + kinds (shops 7/14/19, gatekeeper at midpoint, boss last), side-branch cap + guaranteed boss dead end, growth defaults retuned for long runs | pytest 219 green; bot `--full --easy` clears 20/20 rooms (victory) | `cb1c230` |
+| M2 | Supply posts: FENCE-9 stall, deterministic stock (run seed + room index, one rune line per post), trade panel with frozen sim, run-long bonuses (`bonus_max_hp` / `bonus_dmg_mult`), door-open delay, shop cues, `purchases` counter in the bot JSON | pytest green incl. the 15-test shop suite; bot gate asserts ≥ 1 purchase per full run | `aca4a64` |
+| M3 | The Emberwright: unique chassis (furnace torso, crucible core, forge-hammer, orbiting gate-frames), 3 acts at 66%/33%, 7 moves (slam, parryable shard volley, temper strike + wall-stagger punish, forge nova, capped shard call, meteor forge + ember pools, The Making hammer chain), dialogue (taunts, act breaks, death line), intro cutscene (fixed 6-beat script, letterbox, skip, frozen sim), cutscene-owned boss spawn, ~1.5× Warden HP | pytest 257 green (23-test Emberwright suite); bot `--full --easy` victory in 198.7 s with stats byte-identical to the pre-boss baseline (no RNG drift) | this commit |
+| M4 | Docs ripple (REQUIREMENTS addendum, FULL_GAME_DESIGN §10, README, this table), visual frames 15-18 + vision critique, final gates | pytest 257; bot victory; frames reviewed: detailed smith reads at zoom, cutscene clean (letterbox + caption + anvil glow), act 3 reads white-hot | this commit |
+
+Build notes (findings, not tuning):
+
+- The bot's easy profile was retuned for 20 rooms (player_hp 150,
+  enemy hp/dmg ×0.7/×0.5, ramp 0.12, boss_power 0.7): the old curves
+  were calibrated on 4-8 room runs. The gate stays the balance
+  contract — the profile is the verification tool, and no assertion
+  was weakened to force green.
+- Bot robustness fixes came from probes, not tuning: a progress-based
+  stuck breaker with a committed perpendicular detour, a flank breaker
+  for foes pinned behind cover, and game-side keep-out tightening
+  (centre 70→100 px; rect keep-out = ring radius + half-diagonal) so
+  the rune ring is genuinely obstacle-free. Side-branch shortcuts that
+  let the bot surf past the intended run length were closed by the
+  branch cap + boss dead end.
+- Phase-3 white-hot readability iterated against pixel probes + zoomed
+  vision crops: the base floor bloom buried the aura halo (heat rings
+  moved into the chassis draw path, over the bloom), and a pale hull
+  fill read as "grey plating" — the final read is dark iron + burning
+  rim + radiating rings + wide white core, per the dark-chassis /
+  bright-accents rule.
+- The cutscene owns the final room's entrance: `final_plan` returns
+  one empty wave, so the director's CLEARING → cache → doors flow
+  still runs after the kill, and the boss bar's PHASE_MARKS ticks are
+  exactly the act-break thresholds.

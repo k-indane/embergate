@@ -112,3 +112,37 @@ variant of them. New contract:
 Implemented as a 10-kind plan roster + the Warden boss + Splitter
 offspring, with a per-kind taunt pool, voice cue, and depth-staggered
 composition curve. Design: [docs/FULL_GAME_DESIGN.md](docs/FULL_GAME_DESIGN.md) §9.
+
+## 20-room addendum (2026-12-21)
+
+The operator then asked to lengthen the run and give it a proper
+ending: ~20 rooms, supply shops, and a room-20 boss fight that is
+harder than anything before it. New contract (supersedes the
+full-game addendum's room-count and final-room items where they
+conflict):
+
+10. Runs are ~20 rooms by default (slider 4-24). Every room carries
+    a display number and a kind: supply posts at rooms 7 / 14 / 19,
+    a gatekeeper boss at the midpoint, and the final boss in the
+    last room. Slots scale with shorter runs so a 4-room run still
+    reads as a run.
+11. Supply posts are safe rooms: no waves, no cache — the doors open
+    moments after entry and a merchant (FENCE-9) trades run coins for
+    run-scaled upgrades. Stock is deterministic per post (seeded off
+    the run seed + room index, never the game RNG).
+12. The final room is an ultra-hard unique boss — **the Emberwright**
+    — harder than any boss before: a designed character with detailed
+    chassis art, an extensive spoken intro cutscene with dialogue
+    against the player character, seven unique moves across three
+    acts, and far more HP than the Warden for a deliberately long
+    fight. Walking in plays the cutscene; the boss spawns when it
+    ends.
+13. The proven core stays unchanged (full-game addendum item 6):
+    controls, weapons, dodge/riposte/ricochet, enemy archetypes,
+    game feel, determinism, procedural art, synthesized audio.
+
+Implemented as: numbered room kinds in `game/dungeon.py`, supply
+posts in `game/systems/shop.py`, the Emberwright (3 acts, 7 moves,
+taunt/act-break dialogue) in `game/entities/enemies.py`, and the
+intro cutscene in `game/systems/cutscene.py`. Design:
+[docs/FULL_GAME_DESIGN.md](docs/FULL_GAME_DESIGN.md) §10.
