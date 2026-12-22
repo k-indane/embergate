@@ -180,9 +180,10 @@ class Player:
 
 def render(game, screen, offset):
     """Edgerunner (spec §4): top-down mercenary in an amber-gold armored
-    street jacket (#E8A838) with a directional weapon and the sharp thin
-    red laser sightline (#FF3636) to the cursor. Pure presentation — the
-    hitbox (config.PLAYER_RADIUS), movement, and controls are unchanged.
+    street jacket (#E8A838) with a directional weapon. Aim reads from the
+    weapon facing and the OS cursor; there is no on-screen laser sight.
+    Pure presentation — the hitbox (config.PLAYER_RADIUS), movement, and
+    controls are unchanged.
     """
     p = game.player
     ox, oy = offset
@@ -245,18 +246,3 @@ def render(game, screen, offset):
     pygame.draw.line(screen, (24, 26, 31), w0, w1, 4)
     pygame.draw.line(screen, (74, 80, 88),
                      (w0[0] + pa, w0[1] + pb), (w1[0] + pa, w1[1] + pb), 1)
-
-    # laser sightline: sharp thin glowing red from muzzle to cursor (§4)
-    mx, my = game.input.mouse
-    target = (mx + ox, my + oy)
-    muzzle = (x + ca * (r + 10), y + sa * (r + 10))
-    pygame.draw.line(screen, theme.dim(config.AIM_COLOR, 0.30),
-                     muzzle, target, 3)
-    pygame.draw.line(screen, config.AIM_COLOR, muzzle, target, 1)
-    theme.glow(screen, (int(muzzle[0]), int(muzzle[1])), 2,
-               config.AIM_COLOR, rings=1, step=2)
-    # impact reticle at the cursor (the ring is the aim cue)
-    pygame.draw.circle(screen, config.AIM_COLOR,
-                       (int(target[0]), int(target[1])), 6, 1)
-    pygame.draw.circle(screen, config.AIM_COLOR,
-                       (int(target[0]), int(target[1])), 1)

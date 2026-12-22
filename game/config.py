@@ -359,7 +359,6 @@ WALL_COLOR = (26, 31, 38)
 PILLAR_COLOR = (104, 110, 106)  # weathered concrete overpass pillar
 PLAYER_COLOR = (232, 168, 56)  # #E8A838 amber-gold armored street jacket
 DODGE_COLOR = (0, 229, 255)  # #00E5FF dash cyan
-AIM_COLOR = (255, 54, 54)  # #FF3636 laser sightline
 DOOR_LOCKED_COLOR = (255, 54, 54)  # #FF3636 crimson laser grid
 DOOR_OPEN_COLOR = (255, 214, 150)  # warm light beyond the open gate
 TELEGRAPH_RED = (255, 54, 54)  # #FF3636

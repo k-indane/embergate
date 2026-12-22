@@ -225,7 +225,7 @@ class Game:
                                    (zx, zy), int(z["radius"]), 2)
                 pygame.draw.circle(s, theme.dim((255, 140, 50), 0.35),
                                    (zx, zy), max(2, int(z["radius"]) - 4), 1)
-        # (4) enemies, projectiles, player + laser sight — additive glow
+        # (4) enemies, projectiles, player — additive glow
         render_enemies(self, s, (ox, oy))
         for pr in self.projectiles:
             px, py = int(pr.pos[0]) + ox, int(pr.pos[1]) + oy
