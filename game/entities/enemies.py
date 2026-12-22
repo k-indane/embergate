@@ -52,6 +52,26 @@ _MOVEMENT = (APPROACH, STRAFE, RETREAT)
 _COMMITTED = (WINDUP, ATTACK, RECOVER)
 
 
+def status_mult(game, elite: bool = False) -> float:
+    """Enemy HP multiplier from the run settings snapshot.
+
+    global enemy HP slider × the per-room difficulty ramp
+    (1 + ramp × 0.25 × room_index) × the elite bonus (×2.2). Returns 1.0
+    when no settings are attached, so engine-isolated tests keep exact
+    demo numbers.
+    """
+    s = getattr(game, "settings", None) if game is not None else None
+    if s is None:
+        return 2.2 if elite else 1.0
+    mult = float(getattr(s, "enemy_hp_mult", 1.0))
+    ramp = float(getattr(s, "difficulty_ramp", 0.0))
+    idx = int(getattr(game, "room_index", 0))
+    mult *= 1.0 + ramp * 0.25 * idx
+    if elite:
+        mult *= 2.2
+    return mult
+
+
 class Enemy:
     """Base enemy. Satisfies the combat target protocol documented in
     game/systems/combat.py (pos, radius, hp, alive, eid, kb, statuses,
@@ -82,6 +102,11 @@ class Enemy:
         self.state_t = 0.0
         self.think_t = config.ENEMY_THINK_INTERVAL
         self._phased = False
+
+        # Run-settings scaling hooks (plan §4). Elites/boss land in M3;
+        # the fields exist now so constructors stay stable.
+        self.elite = False
+        self.dmg_mult = 1.0
 
         self.attack = None          # 'orb' | 'slam' | 'charge' | 'lunge'
         self.windup_total = 0.0
@@ -514,7 +539,7 @@ class Hexcaller(Enemy):
 
     def __init__(self, game, pos):
         super().__init__(game, pos)
-        self.hp = float(config.HEX_HP)
+        self.hp = float(config.HEX_HP * status_mult(game))
         self.radius = config.HEX_RADIUS
         self.cds = {"orb": 0.0}
         self._last_hp = self.hp
@@ -716,7 +741,7 @@ class IronAcolyte(Enemy):
 
     def __init__(self, game, pos):
         super().__init__(game, pos)
-        self.hp = float(config.ACOL_HP)
+        self.hp = float(config.ACOL_HP * status_mult(game))
         self.radius = config.ACOL_RADIUS
         self.cds = {"slam": 0.0, "charge": 0.0}
         self._last_hp = self.hp
@@ -930,7 +955,7 @@ class Stalker(Enemy):
 
     def __init__(self, game, pos):
         super().__init__(game, pos)
-        self.hp = float(config.STALK_HP)
+        self.hp = float(config.STALK_HP * status_mult(game))
         self.radius = config.STALK_RADIUS
         self.cds = {"lunge": 0.0}
         self._last_hp = self.hp

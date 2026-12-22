@@ -16,6 +16,22 @@ from .. import audio, config
 from ..mathx import circles_overlap, vadd, vlength, vsub, vscale, vunit
 
 
+def _player_damage_mult(game) -> float:
+    """Settings weapon-damage multiplier; 1.0 when no snapshot is attached."""
+    s = getattr(game, "settings", None)
+    if s is None:
+        return 1.0
+    return float(getattr(s, "weapon_dmg_mult", 1.0))
+
+
+def _enemy_damage_mult(game) -> float:
+    """Settings enemy-damage multiplier; 1.0 when no snapshot is attached."""
+    s = getattr(game, "settings", None)
+    if s is None:
+        return 1.0
+    return float(getattr(s, "enemy_dmg_mult", 1.0))
+
+
 def apply_effects(target, effects) -> None:
     for tag in effects:
         if tag == "burn":
@@ -45,7 +61,7 @@ def hit_enemy(game, target, damage, kb_dir, knockback=0.0, effects=(),
         mult *= config.SUNDER_MULT
     if game.runes.get("edge", False):
         mult *= config.RUNE_EDGE_MULT
-    dmg = damage * mult
+    dmg = damage * mult * _player_damage_mult(game)
     target.hp -= dmg
     if knockback > 0.0 and vlength(kb_dir) > 0.0:
         target.kb = vadd(target.kb, vscale(vunit(kb_dir), knockback))
@@ -78,7 +94,7 @@ def tick_damage(game, target, amount) -> float:
     if not target.alive:
         return 0.0
     mult = config.SUNDER_MULT if target.statuses.get("sunder", 0.0) > 0.0 else 1.0
-    dmg = amount * mult
+    dmg = amount * mult * _player_damage_mult(game)
     target.hp -= dmg
     game.fx.float_text(target.pos, str(int(round(dmg))), config.NUM_ORANGE)
     if target.hp <= 0.0:
@@ -111,7 +127,8 @@ def damage_player(game, amount, kb_dir=None, owner=None, knockback=None) -> floa
     and whiff-punish on the event owner.
     """
     p = game.player
-    dealt = p.hurt(amount, kb_dir, kb_impulse=knockback)
+    dealt = p.hurt(amount * _enemy_damage_mult(game), kb_dir,
+                   kb_impulse=knockback)
     if dealt > 0.0:
         game.stats["hits_taken"] += 1
         game.add_hitstop(config.HITSTOP_PLAYER_HURT)

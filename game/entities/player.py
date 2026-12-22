@@ -21,7 +21,7 @@ class Player:
         self.pos: Vec2 = (float(pos[0]), float(pos[1]))
         self.vel: Vec2 = (0.0, 0.0)  # locomotion velocity (accel, friction, dodge)
         self.kb: Vec2 = (0.0, 0.0)  # knockback residual, decays at 600 px/s²
-        self.hp: float = float(config.PLAYER_HP)
+        self.hp: float = float(self._setting("player_hp", config.PLAYER_HP))
         self.radius: float = config.PLAYER_RADIUS
         self.aim: float = 0.0  # radians toward the mouse; updated every tick
         self.alive: bool = True
@@ -46,21 +46,35 @@ class Player:
     def iframes_active(self) -> bool:
         return self.dodging or self.mercy_t > 0.0
 
+    @property
+    def max_hp(self) -> float:
+        """Settings-driven maximum health (HUD bar, heart cap)."""
+        return float(self._setting("player_hp", config.PLAYER_HP))
+
+    def _setting(self, key: str, fallback: float) -> float:
+        """One settings field from the run snapshot; fallback when unset."""
+        s = getattr(self.game, "settings", None) if self.game is not None \
+            else None
+        if s is None:
+            return float(fallback)
+        return float(getattr(s, key, fallback))
+
     def _rune(self, key: str) -> bool:
         return bool(self.game is not None and self.game.runes.get(key, False))
 
     def _max_speed(self) -> float:
         mult = config.RUNE_HASTE_MOVE_MULT if self._rune("haste") else 1.0
-        return config.PLAYER_MAX_SPEED * mult
+        return config.PLAYER_MAX_SPEED * mult * self._setting(
+            "player_speed_mult", 1.0)
 
     def _dodge_speed(self) -> float:
         mult = config.RUNE_HASTE_DODGE_MULT if self._rune("haste") else 1.0
         return config.DODGE_SPEED * mult
 
     def dodge_cooldown(self) -> float:
-        if self._rune("timing"):
-            return config.DODGE_COOLDOWN_TIMING_RUNE
-        return config.DODGE_COOLDOWN
+        base = (config.DODGE_COOLDOWN_TIMING_RUNE if self._rune("timing")
+                else config.DODGE_COOLDOWN)
+        return base * self._setting("dodge_cd_mult", 1.0)
 
     def update(self, dt: float, move_input: Vec2, mouse_pos: Vec2,
                arena) -> None:

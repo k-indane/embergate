@@ -208,7 +208,8 @@ def draw_hud(game, s):
     # --- bottom-left: crimson HP in its bezel + cyan dash orb ---
     bx, by = config.HP_BAR_POS
     bw, bh = config.HP_BAR_SIZE
-    frac = max(0.0, p.hp / config.PLAYER_HP)
+    max_hp = float(getattr(game.settings, "player_hp", config.PLAYER_HP))
+    frac = max(0.0, p.hp / max_hp) if max_hp > 0.0 else 0.0
     if frac > 0.0:
         fill = (255, 255, 255) if p.mercy_t > 0.0 else config.HP_BAR_COLOR
         fw = int(bw * frac)
@@ -371,9 +372,18 @@ def draw_pause(game, s):
 # truth for hit-testing (volume_slider_rect pattern): core.py's mouse
 # handler and draw_menu both read them, so pixels and clicks cannot drift.
 
-_MENU_CARD_W, _MENU_CARD_H = 340, 300
-_MENU_GAP, _MENU_CARD_Y = 40, 200
-_MENU_START_Y = 533  # 320x54 plate centered on y=560
+_MENU_CARD_W, _MENU_CARD_H = 340, 244
+_MENU_GAP, _MENU_CARD_Y = 40, 128
+_MENU_START_Y = 650  # 320x44 plate
+_MENU_START_H = 44
+
+# Settings panel: a steel plate under the cards holding two columns of
+# slider rows (group headers count as rows). Row order comes from
+# settings.SLIDERS; the column split balances row counts.
+_MENU_PANEL = pygame.Rect(0, 0, 0, 0)  # computed in _menu_layout()
+_MENU_ROW_H = 21
+_MENU_COL_W = 520
+_MENU_MAX_COL_ROWS = 12
 
 
 def menu_card_rects():
@@ -389,7 +399,85 @@ def menu_card_rects():
 def menu_start_rect():
     """The START plate rect (hit-test source of truth)."""
     return pygame.Rect(config.WINDOW_WIDTH // 2 - 160, _MENU_START_Y,
-                       320, 54)
+                       320, _MENU_START_H)
+
+
+def _menu_layout():
+    """Row layout for the settings panel (cached).
+
+    Returns (panel_rect, entries, headers): entries is parallel to
+    settings.SLIDERS with {"row": Rect, "track": Rect, "col": int};
+    headers is [(group, x, y), ...] for the section titles. Rows stack
+    per column; a group's header occupies the row above its first
+    slider.
+    """
+    from .. import settings as settings_mod
+    rows_per_group = {}
+    for group in settings_mod.GROUPS:
+        rows_per_group[group] = 1 + sum(
+            1 for s in settings_mod.SLIDERS if s.group == group)
+    # Greedy balance: a group joins the column with fewer rows while it
+    # still fits the per-column cap.
+    col_rows = [0, 0]
+    col_of_group = {}
+    for group in settings_mod.GROUPS:
+        need = rows_per_group[group]
+        c = 0 if col_rows[0] + need <= _MENU_MAX_COL_ROWS else \
+            (1 if col_rows[1] + need <= _MENU_MAX_COL_ROWS else 0)
+        col_of_group[group] = c
+        col_rows[c] += need
+    panel = pygame.Rect(config.WINDOW_WIDTH // 2 - 580, 380, 1160,
+                        _MENU_MAX_COL_ROWS * _MENU_ROW_H + 16)
+    col_x = (panel.x + 22, panel.x + 22 + _MENU_COL_W + 24)
+    entries = []
+    headers = []
+    row_idx = [0, 0]
+    emitted_headers = set()
+    for spec in settings_mod.SLIDERS:
+        group = spec.group
+        col = col_of_group[group]
+        if group not in emitted_headers:
+            emitted_headers.add(group)
+            headers.append((group, col_x[col],
+                            panel.y + 8 + row_idx[col] * _MENU_ROW_H))
+            row_idx[col] += 1
+        r = row_idx[col]
+        row_idx[col] += 1
+        y = panel.y + 8 + r * _MENU_ROW_H
+        row = pygame.Rect(col_x[col], y, _MENU_COL_W, _MENU_ROW_H)
+        track = pygame.Rect(col_x[col] + 170, y + 6, 252, 8)
+        entries.append({"row": row, "track": track, "col": col})
+    return panel, entries, headers
+
+
+_MENU_LAYOUT = None
+
+
+def _slider_layout():
+    global _MENU_LAYOUT
+    if _MENU_LAYOUT is None:
+        _MENU_LAYOUT = _menu_layout()
+    return _MENU_LAYOUT
+
+
+def menu_slider_track_rect(index: int):
+    """Track rect of slider `index` (hit-test + drag source of truth)."""
+    return _slider_layout()[1][index]["track"]
+
+
+def menu_slider_hit(pos):
+    """Slider index under `pos` (row inflated for forgiving clicks), or
+    None. Group headers and empty space never hit."""
+    for i, entry in enumerate(_slider_layout()[1]):
+        if entry["row"].inflate(0, 3).collidepoint(pos):
+            return i
+    return None
+
+
+def reset_menu_layout_cache():
+    global _MENU_LAYOUT, _MENU_OVERLAY
+    _MENU_LAYOUT = None
+    _MENU_OVERLAY = None
 
 
 def _weapon_menu_copy(name):
@@ -455,20 +543,20 @@ def _draw_weapon_card(s, rect, index, weapon, selected):
     s.blit(num, (badge.centerx - num.get_width() // 2,
                  badge.centery - num.get_height() // 2))
     # weapon name (neon, card accent) + dimmed role line
-    name = theme.neon_text("industrial", 27, weapon.name, accent,
+    name = theme.neon_text("industrial", 24, weapon.name, accent,
                            glow=accent)
-    s.blit(name, (rect.centerx - name.get_width() // 2, rect.top + 10))
-    role = theme.font("industrial", 14).render(
+    s.blit(name, (rect.centerx - name.get_width() // 2, rect.top + 8))
+    role = theme.font("industrial", 13).render(
         copy["role"], True, theme.dim(accent, 0.7))
-    s.blit(role, (rect.centerx - role.get_width() // 2, rect.top + 58))
+    s.blit(role, (rect.centerx - role.get_width() // 2, rect.top + 48))
     pygame.draw.line(s, theme.mix(theme.STEEL_EDGE, theme.SHADOW, 0.35),
-                     (rect.left + 16, rect.top + 80),
-                     (rect.right - 16, rect.top + 80), 1)
+                     (rect.left + 16, rect.top + 68),
+                     (rect.right - 16, rect.top + 68), 1)
     # LIGHT / HEAVY / ABILITY: fixed slots so all cards share a skeleton;
-    # two wrapped body lines fit each 66 px slot.
-    for slot_y, label, body in ((92, "LIGHT", copy["light"]),
-                                (158, "HEAVY", copy["heavy"]),
-                                (224, "ABILITY", copy["ability"])):
+    # two wrapped body lines fit each 56 px slot.
+    for slot_y, label, body in ((74, "LIGHT", copy["light"]),
+                                (130, "HEAVY", copy["heavy"]),
+                                (186, "ABILITY", copy["ability"])):
         y = rect.top + slot_y
         lab = theme.font("digital", 13).render(
             label, True, theme.dim(accent, 0.9))
@@ -487,35 +575,98 @@ def _draw_start_plate(s, weapon_name):
     _tray(s, plate)
     pygame.draw.rect(s, theme.GOLD, plate, 2)
     label = f"START — {weapon_name.upper()}"
-    surf = theme.neon_text("industrial", 22, label, theme.ICE_WHITE,
+    surf = theme.neon_text("industrial", 20, label, theme.ICE_WHITE,
                            glow=theme.GOLD_BRIGHT)
     s.blit(surf, (plate.centerx - surf.get_width() // 2,
                   plate.centery - surf.get_height() // 2))
 
 
+def _draw_settings_panel(s, game):
+    """The pre-run slider panel: grouped rows over a steel plate. Rows,
+    tracks, and values all draw from settings.SLIDERS + the cached
+    layout, so pixels and clicks share one geometry source."""
+    from .. import settings as settings_mod
+    panel, entries, headers = _slider_layout()
+    settings_mode = game.menu_mode == "settings"
+    fill = theme.mix(theme.STEEL, theme.SHADOW, 0.25)
+    pygame.draw.rect(s, fill, panel)
+    pygame.draw.line(s, theme.lighten(fill, 0.30), panel.topleft,
+                     panel.topright, 1)
+    pygame.draw.line(s, theme.mix(fill, (0, 0, 0), 0.45), panel.bottomleft,
+                     panel.bottomright, 1)
+    border = (theme.NEON_CYAN if settings_mode
+              else theme.mix(theme.STEEL_EDGE, theme.SHADOW, 0.4))
+    pygame.draw.rect(s, border, panel, 2 if settings_mode else 1)
+    theme.rivets(s, panel, inset=6, step=44)
+    # group headers with a rule trailing the name
+    for group, hx, hy in headers:
+        surf = theme.font("digital", 13).render(group, True,
+                                                theme.dim(theme.NEON_CYAN,
+                                                          0.8))
+        s.blit(surf, (hx + 4, hy + 3))
+        pygame.draw.line(s, theme.mix(theme.STEEL_EDGE, theme.SHADOW, 0.5),
+                         (hx + 10 + surf.get_width(), hy + 10),
+                         (hx + _MENU_COL_W - 10, hy + 10), 1)
+    # slider rows
+    accent = theme.NEON_CYAN
+    for i, (spec, entry) in enumerate(
+            zip(settings_mod.SLIDERS, entries)):
+        value = getattr(game.pending_settings, spec.key)
+        focused = settings_mode and i == game.menu_focus
+        row, track = entry["row"], entry["track"]
+        lab_col = theme.ICE_WHITE if focused else (186, 194, 204)
+        surf = theme.font("industrial", 13).render(spec.label, True, lab_col)
+        s.blit(surf, (row.x + 6, row.y + 3))
+        groove = track.inflate(6, 6)
+        pygame.draw.rect(s, (14, 17, 22), groove, border_radius=4)
+        pygame.draw.rect(s, theme.OUTLINE, groove, 1, border_radius=4)
+        frac = 0.0 if spec.hi <= spec.lo else \
+            (value - spec.lo) / float(spec.hi - spec.lo)
+        knob_x = track.x + int(frac * track.w)
+        fill_col = theme.dim(accent, 0.9 if focused else 0.55)
+        if knob_x > track.x:
+            pygame.draw.rect(s, fill_col,
+                             (track.x, track.y + 2, knob_x - track.x,
+                              track.h - 4), border_radius=2)
+        pygame.draw.circle(s, theme.ICE_WHITE if focused else (198, 206, 214),
+                           (knob_x, track.centery), 7)
+        pygame.draw.circle(s, accent if focused else theme.STEEL_EDGE,
+                           (knob_x, track.centery), 7, 1)
+        vsurf = theme.font("digital", 14).render(
+            settings_mod.format_value(spec, value), True,
+            accent if focused else (168, 176, 188))
+        s.blit(vsurf, (row.right - 6 - vsurf.get_width(), row.y + 2))
+
+
 def draw_menu(game, s):
-    """Pre-launch weapon select over the baked room: dark overlay, title,
-    three weapon cards, START plate, hints. Silent by design — the menu
-    adds no audio cues (audio.py has no matching synth)."""
+    """Pre-launch screen over the baked room: dark overlay, title, three
+    weapon cards, the settings slider panel, START plate, hints. Silent
+    by design — the menu adds no audio cues (audio.py has no matching
+    synth)."""
     global _MENU_OVERLAY
     if _MENU_OVERLAY is None:
         _MENU_OVERLAY = pygame.Surface(
             (config.WINDOW_WIDTH, config.WINDOW_HEIGHT), pygame.SRCALPHA)
         _MENU_OVERLAY.fill((4, 6, 10, 200))
     s.blit(_MENU_OVERLAY, (0, 0))
-    _center_neon(s, "EMBERGATE", "industrial", 64, theme.ICE_WHITE,
-                 theme.AMBER, 24)
-    _center_text(s, "TRIAL ROOM — CHOOSE YOUR WEAPON", 19,
-                 (170, 178, 190), 118)
+    _center_neon(s, "EMBERGATE", "industrial", 56, theme.ICE_WHITE,
+                 theme.AMBER, 14)
+    _center_text(s, "CHOOSE YOUR WEAPON  ·  TUNE THE RUN", 17,
+                 (170, 178, 190), 92)
     for i, (weapon, rect) in enumerate(
             zip(config.WEAPONS, menu_card_rects())):
         _draw_weapon_card(s, rect, i, weapon, i == game.menu_sel)
+    _draw_settings_panel(s, game)
     sel = config.WEAPONS[game.menu_sel % len(config.WEAPONS)]
     _draw_start_plate(s, sel.name)
-    _center_text(s, "Arrows / 1-3 select · Enter start · Esc quit", 17,
-                 (170, 178, 190), 648)
-    _center_text(s, "You can switch weapons mid-run with 1/2/3 or the "
-                    "mouse wheel", 15, (140, 148, 158), 672)
+    if game.menu_mode == "settings":
+        _center_text(s, "TAB weapons · UP/DOWN pick slider · LEFT/RIGHT "
+                        "adjust · R reset · ENTER start", 15,
+                     (186, 194, 204), 699)
+    else:
+        _center_text(s, "LEFT/RIGHT or 1-3 weapon · TAB run settings · "
+                        "drag sliders · ENTER start · Esc quit", 15,
+                     (186, 194, 204), 699)
 
 
 def draw_end_fade(game, s):

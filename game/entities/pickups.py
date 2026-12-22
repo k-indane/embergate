@@ -103,7 +103,7 @@ def update_pickups(game, dt):
         elif isinstance(pk, Heart):
             if vdist(pk.pos, p.pos) <= config.COIN_PICKUP_RADIUS:
                 pk.alive = False
-                p.hp = min(float(config.PLAYER_HP), p.hp + config.HEART_HP)
+                p.hp = min(p.max_hp, p.hp + config.HEART_HP)
                 game.fx.burst(pk.pos, HEART_COLOR, 8, life=0.3)
                 audio.play("heart")
         elif isinstance(pk, Rune):

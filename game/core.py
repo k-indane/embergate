@@ -12,7 +12,7 @@ from enum import Enum
 
 import pygame
 
-from . import audio, config, theme
+from . import audio, config, settings as settings_mod, theme
 from .entities.enemies import (render as render_enemies, update_enemies,
                                update_portals)
 from .entities.pickups import drop_coins
@@ -64,7 +64,8 @@ class InputState:
 
 class Game:
     def __init__(self, headless: bool = False, seed: int | None = None,
-                 auto_waves: bool = True, show_menu: bool = False):
+                 auto_waves: bool = True, show_menu: bool = False,
+                 settings: settings_mod.RunSettings | None = None):
         if headless:
             os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
             os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -80,6 +81,16 @@ class Game:
         self.clock = pygame.time.Clock()
         seed_val = config.SEED if seed is None else seed
         self.rng = random.Random(seed_val)
+        # Run settings: the menu edits `pending_settings` (a snapshot of the
+        # session instance CURRENT, or an injected object); _menu_confirm
+        # copies the confirmed values back into CURRENT so restarts keep
+        # the tuning, and snapshots them into `self.settings` — the live
+        # run never sees a later menu edit.
+        self.pending_settings = (settings_mod.CURRENT.snapshot()
+                                 if settings is None else settings)
+        self.settings = settings_mod.clamp_all(
+            self.pending_settings.snapshot())
+        self.room_index = 0
         self.arena = Arena()
         # Night City room: the static kit is baked once per room load
         # (spec §6); a procedural generator would emit a new RoomSpec.
@@ -92,6 +103,9 @@ class Game:
         self.fx = FX(self.rng)
         self.menu_sel: int = 0   # weapon-select cursor (MENU state only)
         self.menu_t: float = 0.0  # cosmetic clock for the menu backdrop
+        self.menu_mode: str = "weapons"  # "weapons" | "settings"
+        self.menu_focus: int = 0         # focused slider index (SLIDERS)
+        self.menu_drag: int | None = None  # slider being mouse-dragged
         if show_menu:
             self.state = State.MENU
         else:
@@ -330,13 +344,22 @@ class Game:
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
                     if self.state is State.MENU:
-                        for i, rect in enumerate(ui.menu_card_rects()):
-                            if rect.collidepoint(event.pos):
-                                self.menu_sel = i  # card click: select only
-                                break
+                        # Sliders take priority: a click on (or near) any
+                        # slider row focuses it and sets the value.
+                        hit = ui.menu_slider_hit(event.pos)
+                        if hit is not None:
+                            self.menu_focus = hit
+                            self.menu_drag = hit
+                            self._menu_slider_set_x(hit, event.pos[0])
                         else:
-                            if ui.menu_start_rect().collidepoint(event.pos):
-                                self._menu_confirm()
+                            for i, rect in enumerate(ui.menu_card_rects()):
+                                if rect.collidepoint(event.pos):
+                                    self.menu_sel = i  # card click: select
+                                    break
+                            else:
+                                if ui.menu_start_rect().collidepoint(
+                                        event.pos):
+                                    self._menu_confirm()
                     elif (self.state is State.PAUSE
                             and ui.volume_slider_hit(event.pos)):
                         self._volume_drag = True
@@ -357,9 +380,13 @@ class Game:
             elif event.type == pygame.MOUSEMOTION:
                 if self._volume_drag and event.buttons[0]:
                     audio.set_volume(ui.volume_from_x(event.pos[0]))
+                elif (self.state is State.MENU and self.menu_drag is not None
+                        and event.buttons[0]):
+                    self._menu_slider_set_x(self.menu_drag, event.pos[0])
             elif event.type == pygame.MOUSEBUTTONUP:
                 if event.button == 1:
                     self._volume_drag = False
+                    self.menu_drag = None
         keys = pygame.key.get_pressed()
         mx = int(keys[pygame.K_d]) - int(keys[pygame.K_a])
         my = int(keys[pygame.K_s]) - int(keys[pygame.K_w])
@@ -375,25 +402,65 @@ class Game:
     # --- Weapon-select menu (MENU state) ---
 
     def _menu_keydown(self, key: int) -> None:
-        """Arrows/WASD move the cursor, 1-3 select, Enter/Space confirm,
-        Esc quits. Selection never starts the run; only confirm does."""
+        """Menu keys. Weapons mode: arrows/1-3 move the cursor, Enter
+        confirms. Settings mode (TAB): up/down move the slider focus,
+        left/right adjust it. R resets every slider to its default; Esc
+        quits. Selection never starts the run; only confirm does."""
         n = len(config.WEAPONS)
-        if key in (pygame.K_LEFT, pygame.K_a):
-            self.menu_sel = (self.menu_sel - 1) % n
+        n_sliders = len(settings_mod.SLIDERS)
+        if key == pygame.K_TAB:
+            self.menu_mode = ("settings" if self.menu_mode == "weapons"
+                              else "weapons")
+        elif key in (pygame.K_UP, pygame.K_w):
+            self.menu_focus = (self.menu_focus - 1) % n_sliders
+        elif key in (pygame.K_DOWN, pygame.K_s):
+            self.menu_focus = (self.menu_focus + 1) % n_sliders
+        elif key in (pygame.K_LEFT, pygame.K_a):
+            if self.menu_mode == "settings":
+                self._menu_slider_adjust(self.menu_focus, -1)
+            else:
+                self.menu_sel = (self.menu_sel - 1) % n
         elif key in (pygame.K_RIGHT, pygame.K_d):
-            self.menu_sel = (self.menu_sel + 1) % n
+            if self.menu_mode == "settings":
+                self._menu_slider_adjust(self.menu_focus, +1)
+            else:
+                self.menu_sel = (self.menu_sel + 1) % n
         elif key in (pygame.K_1, pygame.K_2, pygame.K_3):
             idx = (pygame.K_1, pygame.K_2, pygame.K_3).index(key)
             if idx < n:
                 self.menu_sel = idx
+        elif key == pygame.K_r:
+            self.pending_settings.reset()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
             self._menu_confirm()
         elif key == pygame.K_ESCAPE:
             self.running = False  # quit from the menu, as from END
 
+    def _menu_slider_adjust(self, index: int, direction: int) -> None:
+        """Keyboard slider nudge: one step grid unit per press."""
+        spec = settings_mod.SLIDERS[index]
+        cur = getattr(self.pending_settings, spec.key)
+        self.pending_settings.set(spec.key, cur + direction * spec.step)
+
+    def _menu_slider_set_x(self, index: int, x: float) -> None:
+        """Mouse slider set: map a track x pixel onto the value range."""
+        spec = settings_mod.SLIDERS[index]
+        track = ui.menu_slider_track_rect(index)
+        frac = 0.0 if track.w <= 0 else (x - track.x) / float(track.w)
+        self.pending_settings.set(
+            spec.key, spec.lo + frac * (spec.hi - spec.lo))
+
     def _menu_confirm(self) -> None:
-        """Start the run with the selected weapon. weapon_index is set
-        directly — no atk.switch_to, so no raise animation and no
-        cooldown side effects at run start."""
+        """Start the run with the selected weapon and the tuned settings.
+        weapon_index is set directly — no atk.switch_to, so no raise
+        animation and no cooldown side effects at run start. The confirmed
+        sliders copy back into the session instance so a restart keeps
+        the tuning."""
+        self.settings = settings_mod.clamp_all(
+            self.pending_settings.snapshot())
+        for name in settings_mod.field_names():
+            setattr(settings_mod.CURRENT, name,
+                    getattr(self.settings, name))
+        self.player.hp = float(self.settings.player_hp)
         self.player.weapon_index = self.menu_sel
         self.state = State.PLAY
