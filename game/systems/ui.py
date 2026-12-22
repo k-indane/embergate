@@ -204,7 +204,7 @@ def draw_hud(game, s):
     else:
         pygame.draw.circle(s, theme.OUTLINE, oc, 9)
         pygame.draw.circle(s, (96, 102, 112), oc, 8)
-        total = max(1e-6, p._dodge_cooldown())
+        total = max(1e-6, p.dodge_cooldown())
         frac_cd = min(1.0, max(0.0, 1.0 - p.dodge_cd / total))
         pygame.draw.arc(s, theme.dim(theme.CYAN_ORB, 0.7),
                         pygame.Rect(oc[0] - 11, oc[1] - 11, 22, 22),

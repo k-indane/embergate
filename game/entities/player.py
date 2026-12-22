@@ -57,7 +57,7 @@ class Player:
         mult = config.RUNE_HASTE_DODGE_MULT if self._rune("haste") else 1.0
         return config.DODGE_SPEED * mult
 
-    def _dodge_cooldown(self) -> float:
+    def dodge_cooldown(self) -> float:
         if self._rune("timing"):
             return config.DODGE_COOLDOWN_TIMING_RUNE
         return config.DODGE_COOLDOWN
@@ -93,7 +93,7 @@ class Player:
                                        radius=int(self.radius))
             if self.dodge_t >= config.DODGE_DURATION:
                 self.dodging = False
-                self.dodge_cd = self._dodge_cooldown()
+                self.dodge_cd = self.dodge_cooldown()
                 # Buffered attack input fires at dodge end (§3.2).
                 if self.buffered_attack is not None:
                     kind = self.buffered_attack
@@ -149,7 +149,7 @@ class Player:
                 self.buffered_attack = kind
                 return "buffered"
             self.dodging = False
-            self.dodge_cd = self._dodge_cooldown()
+            self.dodge_cd = self.dodge_cooldown()
             self.atk.on_dodge_start()
             self.atk.press(kind)
             return "cancelled"
