@@ -1,9 +1,10 @@
 """Pickups: coins, hearts, and the Ember Cache runes (§7.3).
 
-Coins sit still until the player enters the magnet radius, then
-accelerate toward the player and collect at the pickup radius. Hearts
-heal. A rune picks instantly on contact; the wave director turns the
-pick into the door sequence (§7.4).
+Coins sit still until the player enters the magnet radius, then lock on
+and home toward the player's CURRENT position, accelerating until
+collected, so pickup is guaranteed even if the player runs off; the coin
+spins as it flies. Hearts heal. A rune picks instantly on contact; the
+wave director turns the pick into the door sequence (§7.4).
 """
 
 import math
@@ -11,7 +12,7 @@ import math
 import pygame
 
 from .. import audio, config, theme
-from ..mathx import vadd, vdist, vsub, vscale, vunit
+from ..mathx import vadd, vdist, vlength, vsub, vscale, vunit
 
 COIN_COLOR = (255, 215, 0)  # #FFD700 (§8.3 coin sparkle)
 HEART_COLOR = (255, 64, 84)  # crimson nano-med
@@ -23,13 +24,15 @@ RUNE_COLORS = {
 
 
 class Coin:
-    __slots__ = ("pos", "vel", "value", "alive")
+    __slots__ = ("pos", "vel", "value", "alive", "homing", "spin")
 
     def __init__(self, pos, value):
         self.pos = (float(pos[0]), float(pos[1]))
         self.vel = (0.0, 0.0)
         self.value = value
         self.alive = True
+        self.homing = False   # magnet triggered; now chases the player
+        self.spin = 0.0       # rotation phase for the pickup fly-home
 
 
 class Heart:
@@ -81,11 +84,20 @@ def update_pickups(game, dt):
     for pk in list(game.pickups):
         if isinstance(pk, Coin):
             d = vdist(pk.pos, p.pos)
-            if d <= config.COIN_MAGNET_RADIUS and d > 0.001:
+            if not pk.homing and d <= config.COIN_MAGNET_RADIUS and d > 0.001:
+                pk.homing = True
+            if pk.homing and d > 0.001:
+                # Home on the player's CURRENT position and keep chasing
+                # until collected, so moving away can never shake a coin
+                # that was already close enough to pick up.
                 pk.vel = vadd(pk.vel,
                               vscale(vunit(vsub(p.pos, pk.pos)),
                                      config.COIN_ACCEL * dt))
+                speed = vlength(pk.vel)
+                if speed > config.COIN_HOMING_SPEED:
+                    pk.vel = vscale(vunit(pk.vel), config.COIN_HOMING_SPEED)
                 pk.pos = vadd(pk.pos, vscale(pk.vel, dt))
+                pk.spin += config.COIN_SPIN_SPEED * dt
             if vdist(pk.pos, p.pos) <= config.COIN_PICKUP_RADIUS:
                 pk.alive = False
                 game.stats["coins"] += pk.value
@@ -119,9 +131,16 @@ def render(game, screen, offset):
         x = int(pk.pos[0]) + ox
         y = int(pk.pos[1]) + oy
         if isinstance(pk, Coin):
+            # A coin in flight spins: its body width oscillates, reading
+            # as a coin turning on its vertical axis (§8.3 sparkle).
+            spin = abs(math.cos(pk.spin)) if pk.homing else 1.0
+            rx_d = max(1, int(6 * spin))
+            rx_g = max(1, int(5 * spin))
             pygame.draw.circle(screen, theme.dim(COIN_COLOR, 0.25), (x, y), 8, 1)
-            pygame.draw.circle(screen, (120, 92, 10), (x, y), 6)
-            pygame.draw.circle(screen, COIN_COLOR, (x, y), 5)
+            pygame.draw.ellipse(screen, (120, 92, 10),
+                                (x - rx_d, y - 6, rx_d * 2, 12))
+            pygame.draw.ellipse(screen, COIN_COLOR,
+                                (x - rx_g, y - 5, rx_g * 2, 10))
             pygame.draw.circle(screen, (255, 244, 180), (x - 1, y - 1), 2)
         elif isinstance(pk, Heart):
             pygame.draw.circle(screen, theme.dim(HEART_COLOR, 0.28), (x, y), 11, 1)

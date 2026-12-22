@@ -32,6 +32,18 @@ def test_coin_magnet_pulls_and_collects():
     assert g.pickups == []
 
 
+def test_coin_is_guaranteed_when_player_flees():
+    # Regression: the coin used to freeze once the player outran the
+    # magnet radius, so walking over a coin then running never collected
+    # it. A triggered coin now homes on the player's current position.
+    g = make_game()
+    g.player.pos = (200.0, 360.0)
+    g.pickups.append(Coin((270.0, 360.0), 1))  # 70 px: inside the magnet
+    g.input.move = (-1.0, 0.0)  # player runs left, away from the coin
+    step_until(g, lambda g: g.stats["coins"] == 1, max_ticks=300)
+    assert g.stats["coins"] == 1, "coin was never collected while fleeing"
+
+
 def test_heart_heals_and_caps():
     g = make_game()
     g.player.pos = (200.0, 360.0)
