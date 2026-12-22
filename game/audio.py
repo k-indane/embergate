@@ -18,6 +18,7 @@ from . import config
 
 RATE = 22050
 VOICE_CAP = 24
+DEFAULT_VOLUME = 0.30  # operator: SFX were too loud/harsh; start at 30%
 
 CUE_NAMES = (
     "repeat_fire", "blade_swing", "hit", "heavy_land", "enemy_kill",
@@ -32,6 +33,7 @@ _enabled = None       # None = unprobed; True/False after the first init
 _sounds = {}          # cue name -> pygame.mixer.Sound | None (build failure)
 _voices = []          # (start ticks, channel), oldest first; capped at VOICE_CAP
 _drone = None         # the channel playing the ambient drone, or None
+_volume = DEFAULT_VOLUME  # master SFX volume; applied per cue at play time
 
 
 def _init():
@@ -54,6 +56,18 @@ def reset():
     _drone = None
     _sounds.clear()
     _voices.clear()
+
+
+def set_volume(v):
+    """Master SFX volume, 0.0..1.0. Applied to cues as they play, so the
+    pause-menu slider takes effect on the next sound. Deliberately NOT
+    reset by reset(): the operator's choice survives a restart."""
+    global _volume
+    _volume = max(0.0, min(1.0, float(v)))
+
+
+def get_volume():
+    return _volume
 
 
 # --- synthesis primitives ---
@@ -252,6 +266,15 @@ def _acquire():
     return oldest_ch
 
 
+def _apply_volume(snd):
+    """Scale a cue to the master volume. A backend without per-sound
+    volume simply plays at the current level (never crash the game)."""
+    try:
+        snd.set_volume(_volume)
+    except Exception:
+        pass
+
+
 def play(name):
     """Fire one synthesized cue. No-op when audio is unavailable."""
     if not _init():
@@ -265,6 +288,7 @@ def play(name):
     snd = _sounds[name]
     if snd is None:
         return
+    _apply_volume(snd)
     ch = _acquire()
     if ch is None:
         return
@@ -290,6 +314,7 @@ def toggle_drone():
     snd = _sounds.get("drone")
     if snd is None:
         return False
+    _apply_volume(snd)
     ch = _acquire()
     if ch is None:
         return False

@@ -113,6 +113,7 @@ class Game:
         }
         self.waves = WaveDirector(self, enabled=auto_waves)
         self.restart_requested = False
+        self._volume_drag = False  # pause-menu slider is being dragged
 
     # --- Effects API (used by systems and entities) ---
 
@@ -305,13 +306,24 @@ class Game:
                     self.input.switch_to = 2
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
-                    self.input.light = True
+                    if (self.state is State.PAUSE
+                            and ui.volume_slider_hit(event.pos)):
+                        self._volume_drag = True
+                        audio.set_volume(ui.volume_from_x(event.pos[0]))
+                    elif self.state is State.PLAY:
+                        self.input.light = True
                 elif event.button == 3:
                     self.input.heavy = True
                 elif event.button == 4:  # wheel up: previous weapon (§2)
                     self.input.switch_to = (self.player.weapon_index - 1) % 3
                 elif event.button == 5:  # wheel down: next weapon
                     self.input.switch_to = (self.player.weapon_index + 1) % 3
+            elif event.type == pygame.MOUSEMOTION:
+                if self._volume_drag and event.buttons[0]:
+                    audio.set_volume(ui.volume_from_x(event.pos[0]))
+            elif event.type == pygame.MOUSEBUTTONUP:
+                if event.button == 1:
+                    self._volume_drag = False
         keys = pygame.key.get_pressed()
         mx = int(keys[pygame.K_d]) - int(keys[pygame.K_a])
         my = int(keys[pygame.K_s]) - int(keys[pygame.K_w])
@@ -319,6 +331,7 @@ class Game:
         self.input.mouse = tuple(float(c) for c in pygame.mouse.get_pos())
         # Held LMB re-presses light every frame; the executor's buffer and
         # queue chain it within the combo window (§4.1). MOUSEBUTTONDOWN
-        # above still covers clicks shorter than one frame.
-        if pygame.mouse.get_pressed()[0]:
+        # above still covers clicks shorter than one frame. PLAY-only:
+        # dragging the pause volume slider must not fire the weapon.
+        if self.state is State.PLAY and pygame.mouse.get_pressed()[0]:
             self.input.light = True

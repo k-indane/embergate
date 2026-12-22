@@ -17,7 +17,7 @@ import random
 
 import pygame
 
-from .. import config, theme
+from .. import audio, config, theme
 from ..entities.pickups import Rune
 
 _HUD_OVERLAY = None
@@ -284,6 +284,22 @@ def draw_hud(game, s):
                     s.blit(surf, (lx, ly))
 
 
+def volume_slider_rect():
+    """The pause-menu volume slider track (shared with mouse input)."""
+    return pygame.Rect(config.WINDOW_WIDTH // 2 - 130, 352, 260, 8)
+
+
+def volume_from_x(x):
+    """Map an x pixel onto the 0..1 slider track."""
+    rect = volume_slider_rect()
+    return max(0.0, min(1.0, (x - rect.x) / float(rect.w)))
+
+
+def volume_slider_hit(pos):
+    """True if pos is on (or near) the slider, for forgiving clicks."""
+    return volume_slider_rect().inflate(0, 22).collidepoint(pos)
+
+
 def draw_pause(game, s):
     global _PAUSE_OVERLAY
     if _PAUSE_OVERLAY is None:
@@ -291,7 +307,7 @@ def draw_pause(game, s):
             (config.WINDOW_WIDTH, config.WINDOW_HEIGHT), pygame.SRCALPHA)
         _PAUSE_OVERLAY.fill((4, 6, 10, 165))
     s.blit(_PAUSE_OVERLAY, (0, 0))
-    plate = pygame.Rect(config.WINDOW_WIDTH // 2 - 180, 282, 360, 104)
+    plate = pygame.Rect(config.WINDOW_WIDTH // 2 - 180, 248, 360, 196)
     pygame.draw.rect(s, theme.STEEL, plate)
     pygame.draw.line(s, theme.lighten(theme.STEEL, 0.3), plate.topleft,
                      plate.topright, 1)
@@ -299,10 +315,25 @@ def draw_pause(game, s):
                      plate.bottomleft, plate.bottomright, 1)
     pygame.draw.rect(s, theme.OUTLINE, plate, 1)
     theme.rivets(s, plate, inset=6, step=30)
-    _center_neon(s, "PAUSED", "industrial", 52, theme.ICE_WHITE,
-                 theme.NEON_CYAN, 294)
-    _center_text(s, "Esc resume · R restart · Q quit", 20,
-                 (170, 178, 190), 358)
+    _center_neon(s, "PAUSED", "industrial", 48, theme.ICE_WHITE,
+                 theme.NEON_CYAN, 262)
+    # Volume slider: click or drag to set; audio applies it per cue.
+    vol = audio.get_volume()
+    track = volume_slider_rect()
+    _center_text(s, f"VOLUME  {int(round(vol * 100))}%", 18,
+                 (170, 178, 190), track.y - 24)
+    groove = track.inflate(8, 8)
+    pygame.draw.rect(s, (14, 17, 22), groove, border_radius=5)
+    pygame.draw.rect(s, theme.OUTLINE, groove, 1, border_radius=5)
+    knob_x = track.x + int(vol * track.w)
+    if knob_x > track.x:
+        pygame.draw.rect(s, theme.NEON_CYAN,
+                         (track.x, track.y + 2, knob_x - track.x,
+                          track.h - 4), border_radius=2)
+    pygame.draw.circle(s, theme.ICE_WHITE, (knob_x, track.centery), 9)
+    pygame.draw.circle(s, theme.OUTLINE, (knob_x, track.centery), 9, 1)
+    _center_text(s, "Esc resume · R restart · Q quit", 18,
+                 (170, 178, 190), 408)
 
 
 def draw_end_fade(game, s):
