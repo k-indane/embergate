@@ -67,7 +67,9 @@ is never touched, so baking can never drift the simulation.
   (±1 jitter, floor 2), split into `waves_per_room` waves (big waves
   first, 0.4 s stagger inside each wave).
 - Composition shifts with depth: stalkers dominate early rooms;
-  hexcallers and acolytes gain weight per room.
+  hexcallers and acolytes gain weight per room. The roster expansion
+  (§9) staggers seven new kinds in from room 2; room 1 stays the
+  proven duel.
 - Soft cap (6 alive) still gates spawn starts.
 - **Elites** (rooms ≥ 2, per-enemy roll at `elite_chance`): +120% HP,
   +35% damage, +10% speed, larger chassis, gold aura ring.
@@ -136,12 +138,94 @@ level.
 
 ## 8. Verification
 
-- `pytest tests/ -q` — 188 tests: demo gates unchanged plus dungeon,
-  encounters, run-flow, settings suites.
+- `pytest tests/ -q` — 210 tests: demo gates unchanged plus dungeon,
+  encounters, run-flow, settings, and roster suites.
 - `tools/bot.py` — demo gate (victory, frozen room) and
   `--full --easy` (whole dungeon, Warden included, victory gate).
-- `tools/visual_pass.py --out DIR` — 13 frames including generated
-  rooms, the Warden, non-right doors, the transition fade, and the
-  run-report end screen.
+- `tools/visual_pass.py --out DIR` — 14 frames including generated
+  rooms, the Warden, non-right doors, the transition fade, the
+  run-report end screen, and the roster parade.
 - Determinism: same seed + settings → identical state across room
   transitions (`tests/test_determinism.py`, `tests/test_run_flow.py`).
+
+## 9. Enemy roster expansion (2026-12-21)
+
+Operator ask: at least 10 distinct enemies — more than the three demo
+archetypes — each with unique abilities and attacks (mixed ranged /
+casting / melee), quick synthesized voice trills, and occasional small
+taunt captions above their heads with per-kind personality dialogue,
+cohesive with the game's style. Larger chassis variants may serve as
+bosses: the Warden remains the oversized Iron Acolyte.
+
+### 9.1 The roster
+
+| Kind | Role | Signature ability | Enters by |
+|---|---|---|---|
+| stalker | fast melee | orbit footsies + committed lunge | room 1 |
+| hexcaller | ranged caster | parryable Soul Orb | room 1 |
+| acolyte | heavy melee | overhead slam + wall-stopping charge | room 1 |
+| cinder | suicide racer | fuse windup → blast + scorch pool; dies detonating | room 2 |
+| splitter | melee swarm | divides into 2 Shardlings on death | room 2 |
+| deadbolt | ranged sniper | laser-sight scope, fast parryable shot | room 3 |
+| hookline | grappler | chain reel-in, then a 360° bash | room 3 |
+| siphon | ranged drainer | drain beam that heals itself | room 4 |
+| bulwark | tank | frontal shield (stagger breaks it) + shove | room 4 |
+| nexus | summoner caster | chants Stalkers (soft-cap gated) + zap | room 5 |
+| warden | boss | the oversized acolyte, enrage phase | final room |
+| shardling | offspring | Splitter mitosis only; never planned | — |
+
+Room-1 composition is unchanged (the proven duel); each new kind joins
+on a slower depth curve (`encounters.composition_weights`). Elites and
+the status ramp apply to every kind; loot tables cover all eleven.
+
+### 9.2 Signature mechanics
+
+- **Cinder** — weaving sprint, one-way fuse windup (0.5 s, expanding
+  ring telegraph): blast r74 / 18 dmg + a 3 s scorch pool ticking 3
+  dmg (quiet DoT ticks — they never count as `hits_taken`, so grading
+  stays fair). Killing it detonates a smaller dead-man blast
+  (r40 / 10) that stays inside blade reach at full extension.
+- **Bulwark** — front shield cuts damage arriving from the player side
+  to ×0.45 (frontal test: `kb_dir · shield_dir ≤ -0.2`); stagger drops
+  it for 3 s — flank or break it. Shove: r92 / 110° wedge, 16 dmg,
+  heavy knockback. It does not dodge; the wall does not dodge.
+- **Siphon** — committed drain beam (angle locks at 60% of the
+  windup, clipped at cover): 5 dmg per 0.35 s tick while the player
+  stands in it, healing Siphon ×0.8 per point drained. Hold-fire rule
+  applies (no cast into dodge i-frames).
+- **Splitter** — membrane lash; on death divides into 2 Shardlings
+  (tiny, fast, committed nip-dashes). Shardlings never divide.
+- **Hookline** — hook projectile with the shared `pull` flag: a landed
+  hit reels the player toward it (knockback aims at the owner),
+  enabling the follow-up 360° bash within the combo window.
+- **Deadbolt** — 0.95 s scope windup, laser locks at 55%, then a fast
+  (760 px/s) parryable shot. Keeps the lane long (retreats below
+  290 px, cornered exception).
+- **Nexus** — chant windup queues a Stalker portal (soft-cap gated,
+  never within 140 px of the player); point-defence zap when crowded;
+  warps away from rushers.
+
+### 9.3 Personality: taunt captions + voice trills
+
+Every kind owns a `TAUNTS` line pool and a `VOICE` synth cue (12 trills
+total, one per kind). A caption lands 2-5 s after materialization,
+then every 7-13 s (elites ×0.75), rendered as a small digital-face
+bubble above the head with the kind's accent rim; at most 2 captions
+are live at once (others defer a second). The voice trill plays on
+materialization and with each caption; attack cues are per-kind.
+Caption timing uses a private per-enemy `random.Random` seeded off the
+run seed — it never draws from `game.rng`, so simulation determinism
+and the state hash are untouched (`tests/test_roster.py` pins this).
+
+### 9.4 Code map (roster additions)
+
+| File | Role |
+|---|---|
+| `game/entities/enemies.py` | the 8 new kinds + Shardling; base taunt/caption system, `ATTACK_SOUNDS` / `ATTACK_FLASH` / overlay / `on_death` hooks |
+| `game/config.py` | per-kind tunables, taunt timing, `LOOT_COINS` entries |
+| `game/audio.py` | 12 voice trills + 14 attack cues (all synthesized) |
+| `game/systems/encounters.py` | `ROOM_KINDS` + the depth curve |
+| `game/systems/combat.py` | directional shield cut; scorch zone ticks |
+| `game/entities/projectiles.py` | `pull` flag for the hook weight |
+| `tools/visual_pass.py` | frame 14: the roster parade |
+| `tests/test_roster.py` | per-kind contract tests + caption lifecycle |

@@ -92,3 +92,23 @@ multiple rooms). New contract:
 
 Build contract and milestones: [docs/PLAN_FULL_GAME.md](docs/PLAN_FULL_GAME.md).
 Design: [docs/FULL_GAME_DESIGN.md](docs/FULL_GAME_DESIGN.md).
+
+## Roster addendum (2026-12-21)
+
+The operator then asked for at least 10 distinct enemies — more than
+the three demo archetypes, with the boss allowed to be a larger
+variant of them. New contract:
+
+7. At least 10 distinct enemy kinds fitting the game's theme, each
+   with unique abilities and attacks — a mix of ranged, casting, and
+   melee — with a cohesive, stylized feel as enemy types.
+8. Every kind has quick synthesized voice trills and occasional small
+   taunt captions above its head ("i am going to get you", insults,
+   personality lines) — unique dialogue per flavor of enemy.
+9. The demo's proven core stays unchanged (addendum item 6 above):
+   room-1 composition, the three demo archetypes, dodge economy,
+   determinism.
+
+Implemented as a 10-kind plan roster + the Warden boss + Splitter
+offspring, with a per-kind taunt pool, voice cue, and depth-staggered
+composition curve. Design: [docs/FULL_GAME_DESIGN.md](docs/FULL_GAME_DESIGN.md) §9.

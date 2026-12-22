@@ -2,11 +2,11 @@
 
 A top-down 2D action roguelite inspired by Ember Knights. Clear a
 procedurally generated dungeon — a map of 4-8 connected rooms with
-doors on any wall — through gradual difficulty, elite enemies, and a
-Warden boss skill check in the final room. Python + pygame-ce with
-procedural art and runtime-synthesized audio only — the repo is
-self-contained. The street theme kit (modular floor/perimeter/prop
-modules, baked-room rendering) is documented in
+doors on any wall — through gradual difficulty, a 10-enemy bestiary
+with elite variants, and a Warden boss skill check in the final room.
+Python + pygame-ce with procedural art and runtime-synthesized audio
+only — the repo is self-contained. The street theme kit (modular
+floor/perimeter/prop modules, baked-room rendering) is documented in
 [docs/THEME_NIGHT_CITY.md](docs/THEME_NIGHT_CITY.md); the full-game
 design is in [docs/FULL_GAME_DESIGN.md](docs/FULL_GAME_DESIGN.md).
 
@@ -62,6 +62,30 @@ reproduces the seed exactly.
 Intended synergy: Sunder a cluster with the Repeater heavy, then detonate
 it with the Comet (×1.25).
 
+## The bestiary
+
+Ten distinct street-tech enemies share the asphalt — each with its own
+telegraphs, personality taunts that pop up over its head, and a
+synthesized voice trill. The Warden remains the boss: an oversized Iron
+Acolyte.
+
+| Enemy | Role | Signature |
+|---|---|---|
+| **Stalker** | fast melee | orbit footsies, committed lunge |
+| **Hexcaller** | ranged caster | parryable Soul Orb |
+| **Iron Acolyte** | heavy melee | overhead slam, wall-stopping charge |
+| **Cinder** | suicide racer | fuse windup → blast + lingering scorch pool |
+| **Bulwark** | tank | frontal shield (stagger breaks it), space-clearing shove |
+| **Siphon** | drainer | beam that heals itself from your HP |
+| **Splitter** | swarm | divides into Shardlings when it dies |
+| **Hookline** | grappler | chain reel-in, then a 360° bash |
+| **Deadbolt** | sniper | laser-sight windup, fast parryable shot |
+| **Nexus** | summoner | chants Stalkers out of portals |
+| **Warden** | boss | the oversized Acolyte; enrages at half health |
+
+New kinds join the mix as the run deepens (rooms 2-5); room 1 stays the
+proven duel. Elites roll on any kind from room 2.
+
 ## The run
 
 The menu boots to a weapon-select screen — pick Repeater, Ember Blade,
@@ -90,7 +114,7 @@ and get graded (S demands ≤ 45 s per room and ≤ 2 hits taken).
 .venv/Scripts/python -m pytest tests/ -q              # headless test suite
 .venv/Scripts/python tools/bot.py                     # autopilot → stats JSON
 .venv/Scripts/python tools/bot.py --full --easy       # whole-dungeon victory gate
-.venv/Scripts/python tools/visual_pass.py --out DIR   # 13 frames → PNGs
+.venv/Scripts/python tools/visual_pass.py --out DIR   # 14 frames → PNGs
 ```
 
 Contract: [REQUIREMENTS.md](REQUIREMENTS.md) (full-game addendum).
