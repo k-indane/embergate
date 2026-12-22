@@ -72,6 +72,18 @@ def status_mult(game, elite: bool = False) -> float:
     return mult
 
 
+def apply_elite(e):
+    """Elite variant (plan §3): +120% HP, +35% damage, +10% speed,
+    larger chassis. Applied at portal materialization; the aura ring is
+    a render-side consequence of the `elite` flag."""
+    e.elite = True
+    e.hp *= config.ELITE_HP_MULT
+    e._last_hp = e.hp
+    e.dmg_mult *= config.ELITE_DMG_MULT
+    e.speed_mult *= config.ELITE_SPEED_MULT
+    e.radius *= config.ELITE_SIZE_MULT
+
+
 class Enemy:
     """Base enemy. Satisfies the combat target protocol documented in
     game/systems/combat.py (pos, radius, hp, alive, eid, kb, statuses,
@@ -107,6 +119,8 @@ class Enemy:
         # the fields exist now so constructors stay stable.
         self.elite = False
         self.dmg_mult = 1.0
+        self.speed_mult = 1.0
+        self.boss = False
 
         self.attack = None          # 'orb' | 'slam' | 'charge' | 'lunge'
         self.windup_total = 0.0
@@ -333,7 +347,12 @@ class Enemy:
             self.vel = vadd(self.vel,
                             vscale(self.jitter_dir, config.ENEMY_JITTER_SPEED))
         old = self.pos
-        total = vadd(self.vel, self.kb)
+        vel = self.vel
+        if self.speed_mult != 1.0:
+            # Elite/boss speed bonus (plan §3); knockback and separation
+            # are unaffected.
+            vel = vscale(vel, self.speed_mult)
+        total = vadd(vel, self.kb)
         if self.state in _MOVEMENT:
             # Separation steering only applies in the movement states.
             total = vadd(total, self.sep_vel)
@@ -443,6 +462,30 @@ class Enemy:
         overrides this hook with its own art (spec §4)."""
         pygame.draw.circle(screen, theme.OUTLINE, (x, y), r + 1)
         pygame.draw.circle(screen, hull, (x, y), r)
+
+    def _render_aura(self, game, screen, ox, oy):
+        """Elite/boss aura ring under the body (plan §3): gold ticks for
+        elites, a hot-iron ring for the Warden (red once enraged)."""
+        if not (self.elite or self.boss):
+            return
+        t = game.stats["time"]
+        x, y = int(self.pos[0]) + ox, int(self.pos[1]) + oy
+        r = int(self.radius) + 6
+        if self.boss:
+            col = (config.WARDEN_ENRAGE_COLOR
+                   if getattr(self, "enraged", False)
+                   else config.WARDEN_AURA_COLOR)
+        else:
+            col = theme.GOLD_BRIGHT
+        k = 0.6 + 0.4 * math.sin(t * 3.0)
+        pygame.draw.circle(screen, theme.dim(col, 0.35 * k), (x, y), r, 2)
+        for i in range(6):
+            a = t * 0.8 + i * math.pi / 3.0
+            p1 = (x + int(math.cos(a) * (r - 3)),
+                  y + int(math.sin(a) * (r - 3)))
+            p2 = (x + int(math.cos(a) * (r + 3)),
+                  y + int(math.sin(a) * (r + 3)))
+            pygame.draw.line(screen, theme.dim(col, 0.8), p1, p2, 1)
 
     def _render_telegraph(self, screen, ox, oy):
         if self.state != WINDUP:
@@ -944,6 +987,51 @@ class IronAcolyte(Enemy):
                                    (int(ex), int(ey)), 1)
 
 
+class Warden(IronAcolyte):
+    """The run's final skill check (plan §3): an oversized Iron Acolyte
+    chassis — slam + charge inherited — with huge HP scaled by the
+    boss_power slider and an enrage phase below 50% HP. It does not
+    dodge; it tanks and commits."""
+
+    KIND = "warden"
+    COLOR = config.WARDEN_COLOR
+    CHASSIS_TONE = theme.CHASSIS_AMBER_DARK
+    EVADE_CHANCE_DEFAULT = 0.0
+
+    def __init__(self, game, pos):
+        super().__init__(game, pos)
+        s = getattr(game, "settings", None)
+        self.power = (float(getattr(s, "boss_power", 1.2))
+                      if s is not None else 1.0)
+        self.hp = float(config.ACOL_HP * status_mult(game)
+                        * config.WARDEN_HP_MULT * self.power)
+        self.max_hp = self.hp
+        self._last_hp = self.hp
+        self.radius = config.ACOL_RADIUS * config.WARDEN_SIZE_MULT
+        self.dmg_mult = config.WARDEN_DMG_MULT * self.power
+        self.boss = True
+        self.enraged = False
+
+    def update(self, game, dt):
+        super().update(game, dt)
+        if (self.alive and not self.enraged
+                and self.hp <= self.max_hp * config.WARDEN_ENRAGE_AT):
+            self._enrage(game)
+
+    def _enrage(self, game):
+        """Second act (plan §3): harder hits, faster chassis, red shift,
+        and a stinger so the phase change reads without the HUD."""
+        self.enraged = True
+        self.dmg_mult *= config.WARDEN_ENRAGE_DMG
+        self.speed_mult *= config.WARDEN_ENRAGE_SPEED
+        self.color = config.WARDEN_ENRAGE_COLOR
+        game.fx.burst(self.pos, config.WARDEN_ENRAGE_COLOR, 26, life=0.6)
+        game.fx.float_text(self.pos, "ENRAGED",
+                           config.WARDEN_ENRAGE_COLOR)
+        game.add_shake(7.0, 0.5)
+        audio.play("door")
+
+
 class Stalker(Enemy):
     """Fast melee skirmisher (§6.4). Orbit footsies, committed lunge
     lines, projectile-hop evade."""
@@ -1102,6 +1190,7 @@ ENEMY_TYPES = {
     "hexcaller": Hexcaller,
     "acolyte": IronAcolyte,
     "stalker": Stalker,
+    "warden": Warden,
 }
 
 
@@ -1109,11 +1198,13 @@ class Portal:
     """Spawn telegraph (§6.1): a stagger wait, then an expanding rune
     circle for ENEMY_PORTAL_TIME, then the enemy materializes. An
     optional tag rides along on the materialized enemy (the wave
-    director uses "3a" to count tranche A)."""
+    director uses "3a" to count tranche A); `elite` applies the elite
+    variant at materialization (plan §3)."""
 
-    __slots__ = ("kind", "pos", "wait", "telegraph", "t", "total", "tag")
+    __slots__ = ("kind", "pos", "wait", "telegraph", "t", "total", "tag",
+                 "elite")
 
-    def __init__(self, kind, pos, delay=0.0, tag=None):
+    def __init__(self, kind, pos, delay=0.0, tag=None, elite=False):
         self.kind = kind
         self.pos = (float(pos[0]), float(pos[1]))
         self.wait = float(delay)
@@ -1121,6 +1212,7 @@ class Portal:
         self.total = self.wait + self.telegraph
         self.t = self.total
         self.tag = tag
+        self.elite = elite
 
 
 def spawn_enemy(game, kind, pos):
@@ -1131,10 +1223,10 @@ def spawn_enemy(game, kind, pos):
     return e
 
 
-def queue_spawn(game, kind, pos, delay=0.0, tag=None):
+def queue_spawn(game, kind, pos, delay=0.0, tag=None, elite=False):
     """Schedule one spawn order: `delay` seconds of stagger, then the
     portal telegraph, then materialization."""
-    game.portals.append(Portal(kind, pos, delay, tag=tag))
+    game.portals.append(Portal(kind, pos, delay, tag=tag, elite=elite))
 
 
 def update_portals(game, dt):
@@ -1145,6 +1237,8 @@ def update_portals(game, dt):
             e = spawn_enemy(game, p.kind, p.pos)
             if p.tag is not None:
                 e.tag = p.tag
+            if p.elite:
+                apply_elite(e)
 
 
 def update_enemies(game, dt):
@@ -1207,6 +1301,7 @@ def render(game, screen, offset):
             e._render_telegraph(screen, ox, oy)
     for e in game.enemies:
         if isinstance(e, Enemy):
+            e._render_aura(game, screen, ox, oy)
             e._render_body(game, screen, ox, oy)
 
 

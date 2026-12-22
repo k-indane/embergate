@@ -124,10 +124,13 @@ def damage_player(game, amount, kb_dir=None, owner=None, knockback=None) -> floa
 
     Returns damage dealt. When dodge i-frames eat the event, the perfect
     dodge rewards fire: slow-mo, cooldown refund, riposte buff, counter,
-    and whiff-punish on the event owner.
+    and whiff-punish on the event owner. The owner's `dmg_mult` (elite /
+    Warden scaling, plan §3) applies here — the single enemy-damage
+    funnel alongside the settings multiplier.
     """
     p = game.player
-    dealt = p.hurt(amount * _enemy_damage_mult(game), kb_dir,
+    dealt = p.hurt(amount * _enemy_damage_mult(game)
+                   * getattr(owner, "dmg_mult", 1.0), kb_dir,
                    kb_impulse=knockback)
     if dealt > 0.0:
         game.stats["hits_taken"] += 1

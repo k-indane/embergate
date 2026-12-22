@@ -356,6 +356,26 @@ STALK_EVADE_TIME = 0.15
 STALK_EVADE_SPEED = 267.0
 STALK_EVADE_COOLDOWN = 0.7
 
+# Elite variants (plan §3; rolled per enemy in rooms >= 2):
+# +120% HP, +35% damage, +10% speed, larger chassis, aura ring.
+ELITE_HP_MULT = 2.2
+ELITE_DMG_MULT = 1.35
+ELITE_SPEED_MULT = 1.10
+ELITE_SIZE_MULT = 1.15
+
+# The Warden — final-room skill check (plan §3): an oversized Iron
+# Acolyte chassis with slam + charge, huge HP scaled by the boss_power
+# slider, and an enrage phase below 50% HP.
+WARDEN_HP_MULT = 6.0        # × ACOL_HP × status_mult × boss_power
+WARDEN_SIZE_MULT = 1.7      # × ACOL_RADIUS
+WARDEN_DMG_MULT = 1.2       # base × boss_power
+WARDEN_ENRAGE_AT = 0.5      # fraction of max HP
+WARDEN_ENRAGE_DMG = 1.3     # × on enrage
+WARDEN_ENRAGE_SPEED = 1.25  # × on enrage
+WARDEN_COLOR = (255, 96, 48)        # hot-iron accent
+WARDEN_ENRAGE_COLOR = (255, 46, 46)  # enraged red
+WARDEN_AURA_COLOR = (255, 150, 60)
+
 # --- Colors (Night City retheme; spec §1-§5. Gameplay values above are
 # untouched — these are presentation constants only.) ---
 FLOOR_COLOR = (19, 24, 30)  # #13181E dark desaturated walkable asphalt

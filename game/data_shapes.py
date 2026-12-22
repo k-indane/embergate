@@ -61,8 +61,10 @@ class WeaponDef:
 @dataclass(frozen=True)
 class SpawnOrder:
     """One wave spawn order (§7.2): enemy kind, portal point, and the
-    stagger delay in seconds from the wave's start."""
+    stagger delay in seconds from the wave's start. Generated rooms add
+    an `elite` flag (plan §3) rolled per enemy from room 2 on."""
 
     kind: str
     point: tuple
     delay: float = 0.0
+    elite: bool = False
