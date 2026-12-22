@@ -44,6 +44,19 @@ def test_coin_is_guaranteed_when_player_flees():
     assert g.stats["coins"] == 1, "coin was never collected while fleeing"
 
 
+def test_coin_closes_not_orbits_while_player_moves():
+    # Orbit regression: acceleration homing made a triggered coin
+    # overshoot and circle the player (it even left the arena) instead
+    # of closing. A kinematic beeline coin must reach and collect the
+    # moving player fast.
+    g = make_game()
+    g.player.pos = (400.0, 360.0)
+    g.pickups.append(Coin((480.0, 360.0), 1))  # 80 px: inside the magnet
+    g.input.move = (0.0, -1.0)  # player runs perpendicular to the coin
+    step_until(g, lambda g: g.stats["coins"] == 1, max_ticks=45)
+    assert g.stats["coins"] == 1, "coin orbited the player instead of collecting"
+
+
 def test_heart_heals_and_caps():
     g = make_game()
     g.player.pos = (200.0, 360.0)

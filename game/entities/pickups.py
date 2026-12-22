@@ -12,7 +12,7 @@ import math
 import pygame
 
 from .. import audio, config, theme
-from ..mathx import vadd, vdist, vlength, vsub, vscale, vunit
+from ..mathx import vadd, vdist, vsub, vscale, vunit
 
 COIN_COLOR = (255, 215, 0)  # #FFD700 (§8.3 coin sparkle)
 HEART_COLOR = (255, 64, 84)  # crimson nano-med
@@ -24,11 +24,10 @@ RUNE_COLORS = {
 
 
 class Coin:
-    __slots__ = ("pos", "vel", "value", "alive", "homing", "spin")
+    __slots__ = ("pos", "value", "alive", "homing", "spin")
 
     def __init__(self, pos, value):
         self.pos = (float(pos[0]), float(pos[1]))
-        self.vel = (0.0, 0.0)
         self.value = value
         self.alive = True
         self.homing = False   # magnet triggered; now chases the player
@@ -87,16 +86,14 @@ def update_pickups(game, dt):
             if not pk.homing and d <= config.COIN_MAGNET_RADIUS and d > 0.001:
                 pk.homing = True
             if pk.homing and d > 0.001:
-                # Home on the player's CURRENT position and keep chasing
-                # until collected, so moving away can never shake a coin
-                # that was already close enough to pick up.
-                pk.vel = vadd(pk.vel,
+                # Beeline to the player's CURRENT position at a fixed
+                # speed. No velocity accumulation, so the coin cannot
+                # overshoot into an orbit around a moving player, and
+                # the speed sits above PLAYER_MAX_SPEED so it always
+                # closes and collects.
+                pk.pos = vadd(pk.pos,
                               vscale(vunit(vsub(p.pos, pk.pos)),
-                                     config.COIN_ACCEL * dt))
-                speed = vlength(pk.vel)
-                if speed > config.COIN_HOMING_SPEED:
-                    pk.vel = vscale(vunit(pk.vel), config.COIN_HOMING_SPEED)
-                pk.pos = vadd(pk.pos, vscale(pk.vel, dt))
+                                     config.COIN_HOMING_SPEED * dt))
                 pk.spin += config.COIN_SPIN_SPEED * dt
             if vdist(pk.pos, p.pos) <= config.COIN_PICKUP_RADIUS:
                 pk.alive = False

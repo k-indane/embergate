@@ -670,7 +670,7 @@ Headless: pytest with `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`; synthetic i
 | Statuses | `test_combat.py` | burn ticks 3 × 3 over 3 s, refresh not stack; stagger blocks AI transitions |
 | Enemy FSM | `test_ai.py` | synthetic distances → APPROACH/STRAFE/RETREAT thresholds exact; Hexcaller hold-fire during player dodge < 60 % windup; Acolyte charge wall-stop self-stagger; Stalker lunge dodged through → +0.25 recover |
 | Waves | `test_waves.py` | spawn schedule/delays; wave advance on clear; cache → rune pick → door → walk-through → END sequence |
-| Loot | `test_loot.py` | coin magnet accelerates, pickup increments counter; hearts cap at 50; rune effects apply (Edge +20 % dmg measured via test hit) |
+| Loot | `test_loot.py` | coin magnet homes on the player (no orbit), pickup increments counter; hearts cap at 50; rune effects apply (Edge +20 % dmg measured via test hit) |
 | Determinism | `test_determinism.py` | same seed → identical state hash after 600 simulated steps |
 | Attack tokens | `test_ai.py` | 3 enemies ready to wind up at once → exactly 2 enter WINDUP; the third defers and keeps moving |
 | Dodge rate limit | `test_ai.py` | forced EVADE three times within 2 s → the third is suppressed |
