@@ -54,3 +54,10 @@ neon-snake). Procedural art so the repo is self-contained (no external asset fil
 
 Multiple rooms/biomes, meta-progression, save system, multiplayer, story.
 The demo is one room, done excellently.
+
+## Addendum (2026-12-21)
+
+The operator asked for a pre-launch weapon-select menu. At least two
+non-default weapons must be selectable, including one melee and one mage
+weapon. The menu sets the starting weapon; in-run switching (1/2/3, wheel)
+is unchanged. Implemented with all three weapons on the card screen.

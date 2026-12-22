@@ -35,9 +35,10 @@ Windows 11. The `EMBERGATE_SEED` env var overrides the run seed
 | LMB | Light attack — 3-hit combo per weapon; hold to keep firing |
 | RMB | Heavy attack — unique per weapon, own cooldown |
 | Shift | Dodge (i-frames for the full 0.18 s dash) |
-| Space | Weapon ability |
-| 1 / 2 / 3, wheel | Switch weapon |
-| Esc | Pause (resume) · quit at the end screen |
+| Space | Weapon ability (menu: start) |
+| 1 / 2 / 3, wheel | Switch weapon (menu: 1-3 select) |
+| Enter | Start the run (menu) |
+| Esc | Pause (resume) · quit at the menu and end screen |
 | R | Restart (end screen, pause) |
 | Q | Quit (pause) |
 | M | Toggle ambient drone |
@@ -54,6 +55,10 @@ Intended synergy: Sunder a cluster with the Repeater heavy, then detonate
 it with the Comet (×1.25).
 
 ## The run
+
+The demo boots to a weapon-select screen — pick Repeater, Ember Blade, or
+Arcane Focus and the run starts with it equipped; all three stay
+switchable in-run.
 
 Wave 1 teaches lunge dodging → wave 2 teaches charge reading → wave 3 is
 swarm control. Clear it, choose one of three runes (Edge / Haste /

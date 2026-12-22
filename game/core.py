@@ -31,6 +31,7 @@ from .world import Arena
 
 
 class State(str, Enum):
+    MENU = "MENU"  # pre-launch weapon select
     PLAY = "PLAY"
     PAUSE = "PAUSE"
     END = "END"
@@ -63,7 +64,7 @@ class InputState:
 
 class Game:
     def __init__(self, headless: bool = False, seed: int | None = None,
-                 auto_waves: bool = True):
+                 auto_waves: bool = True, show_menu: bool = False):
         if headless:
             os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
             os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -89,7 +90,12 @@ class Game:
         self.input = InputState()
         self.camera = Shake(self.rng)
         self.fx = FX(self.rng)
-        self.state = State.PLAY
+        self.menu_sel: int = 0   # weapon-select cursor (MENU state only)
+        self.menu_t: float = 0.0  # cosmetic clock for the menu backdrop
+        if show_menu:
+            self.state = State.MENU
+        else:
+            self.state = State.PLAY
         self.ticks = 0
         self.freeze = 0.0  # hitstop remaining (§8.1)
         self.slowmo_t = 0.0  # real seconds of slow-mo remaining (§3.3)
@@ -199,8 +205,17 @@ class Game:
         """Night City draw order (spec §6): (1+2) baked static room with
         puddle reflection masks, (3) props/cover dynamics, (4) entities
         with additive glow, (5) atmosphere, (6) steel HUD overlay."""
-        ox, oy = (int(round(c)) for c in self.camera.offset)
         s = self.screen
+        if self.state is State.MENU:
+            # The baked room is the menu backdrop; the dark overlay and
+            # all menu chrome are drawn inside ui.draw_menu.
+            s.fill(config.BG_COLOR)
+            self.scene.draw_static(s, 0, 0)
+            self.scene.draw_dynamic(s, 0, 0, self.menu_t, self.arena.door)
+            self.atmos.draw(s, 0, 0, self.menu_t, self.scene)
+            ui.draw_menu(self, s)
+            return
+        ox, oy = (int(round(c)) for c in self.camera.offset)
         t = self.stats["time"]
         # (1)+(2) static room: asphalt, curbs, markings, perimeter
         # storefronts, cover, puddle neon masks — baked once, one blit.
@@ -268,6 +283,8 @@ class Game:
                     if max_ticks is not None and self.ticks >= max_ticks:
                         self.running = False
                         break
+            elif self.state is State.MENU:
+                self.menu_t += frame_dt  # backdrop animation clock only
             if not self.headless:
                 self.render()
                 pygame.display.flip()
@@ -286,7 +303,7 @@ class Game:
                     elif self.state is State.PAUSE:
                         self.state = State.PLAY
                     else:
-                        self.running = False  # END: quit
+                        self.running = False  # END/MENU: quit
                 elif event.key == pygame.K_r and self.state in (State.END,
                                                                 State.PAUSE):
                     self.running = False
@@ -294,7 +311,9 @@ class Game:
                 elif event.key == pygame.K_q and self.state is State.PAUSE:
                     self.running = False  # quit from pause (§2)
                 elif event.key == pygame.K_m:
-                    audio.toggle_drone()
+                    audio.toggle_drone()  # global: toggles in MENU too
+                elif self.state is State.MENU:
+                    self._menu_keydown(event.key)  # menu owns the rest
                 elif self.state is State.PLAY:
                     # Gameplay edges latch only in PLAY: an edge posted
                     # in PAUSE/END would otherwise fire on resume.
@@ -310,7 +329,15 @@ class Game:
                         self.input.switch_to = 2
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
-                    if (self.state is State.PAUSE
+                    if self.state is State.MENU:
+                        for i, rect in enumerate(ui.menu_card_rects()):
+                            if rect.collidepoint(event.pos):
+                                self.menu_sel = i  # card click: select only
+                                break
+                        else:
+                            if ui.menu_start_rect().collidepoint(event.pos):
+                                self._menu_confirm()
+                    elif (self.state is State.PAUSE
                             and ui.volume_slider_hit(event.pos)):
                         self._volume_drag = True
                         audio.set_volume(ui.volume_from_x(event.pos[0]))
@@ -344,3 +371,29 @@ class Game:
         # dragging the pause volume slider must not fire the weapon.
         if self.state is State.PLAY and pygame.mouse.get_pressed()[0]:
             self.input.light = True
+
+    # --- Weapon-select menu (MENU state) ---
+
+    def _menu_keydown(self, key: int) -> None:
+        """Arrows/WASD move the cursor, 1-3 select, Enter/Space confirm,
+        Esc quits. Selection never starts the run; only confirm does."""
+        n = len(config.WEAPONS)
+        if key in (pygame.K_LEFT, pygame.K_a):
+            self.menu_sel = (self.menu_sel - 1) % n
+        elif key in (pygame.K_RIGHT, pygame.K_d):
+            self.menu_sel = (self.menu_sel + 1) % n
+        elif key in (pygame.K_1, pygame.K_2, pygame.K_3):
+            idx = (pygame.K_1, pygame.K_2, pygame.K_3).index(key)
+            if idx < n:
+                self.menu_sel = idx
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            self._menu_confirm()
+        elif key == pygame.K_ESCAPE:
+            self.running = False  # quit from the menu, as from END
+
+    def _menu_confirm(self) -> None:
+        """Start the run with the selected weapon. weapon_index is set
+        directly — no atk.switch_to, so no raise animation and no
+        cooldown side effects at run start."""
+        self.player.weapon_index = self.menu_sel
+        self.state = State.PLAY

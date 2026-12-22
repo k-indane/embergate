@@ -1,4 +1,5 @@
-"""HUD, banners, pause overlay, end screen, and the grade table.
+"""HUD, banners, weapon-select menu, pause overlay, end screen, and the
+grade table.
 
 GAME_DESIGN.md §9 (HUD), §7.4 (end screen and grades), retemed as
 riveted Night City steel (operator spec §5): dark-steel bars frame the
@@ -23,6 +24,7 @@ from ..entities.pickups import Rune
 _HUD_OVERLAY = None
 _PAUSE_OVERLAY = None
 _FADE_OVERLAY = None
+_MENU_OVERLAY = None
 _ART_SEED = 9137  # fixed: HUD rust/rivet art is deterministic across runs
 
 RUNE_LABELS = {
@@ -38,14 +40,42 @@ GRADE_COLORS = {
     "C": (160, 160, 175),
 }
 
+# Weapon-select menu copy, keyed by weapon name (RUNE_LABELS precedent).
+# Pure presentation: the strings paraphrase config.WEAPONS mechanics; a
+# missing entry degrades to the weapon name so the menu can never crash.
+WEAPON_MENU = {
+    "Repeater": {
+        "role": "RANGED — POKE & PUNISH",
+        "light": "3-round burst; hit 3 pierces",
+        "heavy": "Scattershot — 7-pellet fan, Sunder (+25% damage taken)",
+        "ability": "Fan of Shots — 5-bolt spread",
+        "accent": theme.NEON_CYAN,
+    },
+    "Ember Blade": {
+        "role": "MELEE — SPACING & BURST",
+        "light": "3-hit combo; every hit lunges forward; hit 3 staggers",
+        "heavy": "Spin Cleave — 360° AoE + stagger",
+        "ability": "Dash Slash — offensive dash, no i-frames",
+        "accent": theme.GOLD_BRIGHT,
+    },
+    "Arcane Focus": {
+        "role": "MAGE — ZONE CONTROL",
+        "light": "Bolt, chain lightning, burning ground",
+        "heavy": "Comet — big AoE + lingering burn zone",
+        "ability": "Blink — teleport to cursor",
+        "accent": theme.VIOLET,
+    },
+}
+
 
 def reset_cache():
     """Drop cached fonts and overlay surfaces. They go stale across a
     pygame.quit()/init() cycle, so every new Game calls this."""
-    global _HUD_OVERLAY, _PAUSE_OVERLAY, _FADE_OVERLAY
+    global _HUD_OVERLAY, _PAUSE_OVERLAY, _FADE_OVERLAY, _MENU_OVERLAY
     _HUD_OVERLAY = None
     _PAUSE_OVERLAY = None
     _FADE_OVERLAY = None
+    _MENU_OVERLAY = None
 
 
 def grade(stats):
@@ -334,6 +364,158 @@ def draw_pause(game, s):
     pygame.draw.circle(s, theme.OUTLINE, (knob_x, track.centery), 9, 1)
     _center_text(s, "Esc resume · R restart · Q quit", 18,
                  (170, 178, 190), 408)
+
+
+# --- Weapon-select menu (pre-launch) ---------------------------------------
+# Geometry constants and the rect helpers below are the single source of
+# truth for hit-testing (volume_slider_rect pattern): core.py's mouse
+# handler and draw_menu both read them, so pixels and clicks cannot drift.
+
+_MENU_CARD_W, _MENU_CARD_H = 340, 300
+_MENU_GAP, _MENU_CARD_Y = 40, 200
+_MENU_START_Y = 533  # 320x54 plate centered on y=560
+
+
+def menu_card_rects():
+    """One rect per weapon card, in config.WEAPONS order, centered."""
+    n = len(config.WEAPONS)
+    total = n * _MENU_CARD_W + (n - 1) * _MENU_GAP
+    x0 = (config.WINDOW_WIDTH - total) // 2
+    return tuple(pygame.Rect(x0 + i * (_MENU_CARD_W + _MENU_GAP),
+                             _MENU_CARD_Y, _MENU_CARD_W, _MENU_CARD_H)
+                 for i in range(n))
+
+
+def menu_start_rect():
+    """The START plate rect (hit-test source of truth)."""
+    return pygame.Rect(config.WINDOW_WIDTH // 2 - 160, _MENU_START_Y,
+                       320, 54)
+
+
+def _weapon_menu_copy(name):
+    """WEAPON_MENU entry for a weapon. A missing entry degrades to the
+    weapon name alone so a config rename can never crash the menu."""
+    entry = WEAPON_MENU.get(name)
+    if entry is None:
+        return {"role": "", "light": "", "heavy": "", "ability": "",
+                "accent": theme.STEEL_EDGE}
+    return entry
+
+
+def _menu_body_lines(text, size, max_w):
+    """Greedy word wrap at `size`, shrinking a point at a time until even
+    the longest word fits max_w. Deterministic — no RNG, no per-frame
+    surface churn beyond the font cache."""
+    while size > 12:
+        f = theme.font("industrial", size)
+        if all(f.size(word)[0] <= max_w for word in text.split()):
+            break
+        size -= 1
+    f = theme.font("industrial", size)
+    lines, cur = [], ""
+    for word in text.split():
+        cand = word if not cur else cur + " " + word
+        if f.size(cand)[0] <= max_w or not cur:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    return lines, size
+
+
+def _draw_weapon_card(s, rect, index, weapon, selected):
+    """One weapon card: steel panel in the draw_pause style, number
+    badge, neon name, dimmed role, then LIGHT/HEAVY/ABILITY rows."""
+    copy = _weapon_menu_copy(weapon.name)
+    accent = copy["accent"]
+    fill = (theme.lighten(theme.STEEL, 0.10) if selected
+            else theme.mix(theme.STEEL, theme.SHADOW, 0.35))
+    if selected:
+        # Halo first: the opaque panel covers each ring's inner half,
+        # leaving the glow arcing around the panel edge.
+        theme.glow(s, rect.center, 170, accent, rings=2, step=4)
+    pygame.draw.rect(s, fill, rect)
+    pygame.draw.line(s, theme.lighten(fill, 0.30), rect.topleft,
+                     rect.topright, 1)
+    pygame.draw.line(s, theme.mix(fill, (0, 0, 0), 0.45), rect.bottomleft,
+                     rect.bottomright, 1)
+    border = (accent if selected
+              else theme.mix(theme.STEEL_EDGE, theme.SHADOW, 0.45))
+    pygame.draw.rect(s, border, rect, 2 if selected else 1)
+    theme.rivets(s, rect, inset=7, step=34)
+    # number badge, top-left corner
+    badge = pygame.Rect(rect.left + 14, rect.top + 14, 30, 26)
+    pygame.draw.rect(s, (12, 15, 20), badge)
+    pygame.draw.rect(s, border, badge, 1)
+    num = theme.font("digital", 16).render(
+        str(index + 1), True,
+        theme.ICE_WHITE if selected else (170, 178, 190))
+    s.blit(num, (badge.centerx - num.get_width() // 2,
+                 badge.centery - num.get_height() // 2))
+    # weapon name (neon, card accent) + dimmed role line
+    name = theme.neon_text("industrial", 27, weapon.name, accent,
+                           glow=accent)
+    s.blit(name, (rect.centerx - name.get_width() // 2, rect.top + 10))
+    role = theme.font("industrial", 14).render(
+        copy["role"], True, theme.dim(accent, 0.7))
+    s.blit(role, (rect.centerx - role.get_width() // 2, rect.top + 58))
+    pygame.draw.line(s, theme.mix(theme.STEEL_EDGE, theme.SHADOW, 0.35),
+                     (rect.left + 16, rect.top + 80),
+                     (rect.right - 16, rect.top + 80), 1)
+    # LIGHT / HEAVY / ABILITY: fixed slots so all cards share a skeleton;
+    # two wrapped body lines fit each 66 px slot.
+    for slot_y, label, body in ((92, "LIGHT", copy["light"]),
+                                (158, "HEAVY", copy["heavy"]),
+                                (224, "ABILITY", copy["ability"])):
+        y = rect.top + slot_y
+        lab = theme.font("digital", 13).render(
+            label, True, theme.dim(accent, 0.9))
+        s.blit(lab, (rect.left + 18, y))
+        lines, size = _menu_body_lines(body, 16, rect.w - 36)
+        bf = theme.font("industrial", size)
+        for j, ln in enumerate(lines):
+            surf = bf.render(ln, True, (214, 222, 232))
+            s.blit(surf, (rect.left + 18, y + 18 + j * 19))
+
+
+def _draw_start_plate(s, weapon_name):
+    """Steel tray with a gold-ish border; the label names the selected
+    weapon, so it doubles as the selection feedback."""
+    plate = menu_start_rect()
+    _tray(s, plate)
+    pygame.draw.rect(s, theme.GOLD, plate, 2)
+    label = f"START — {weapon_name.upper()}"
+    surf = theme.neon_text("industrial", 22, label, theme.ICE_WHITE,
+                           glow=theme.GOLD_BRIGHT)
+    s.blit(surf, (plate.centerx - surf.get_width() // 2,
+                  plate.centery - surf.get_height() // 2))
+
+
+def draw_menu(game, s):
+    """Pre-launch weapon select over the baked room: dark overlay, title,
+    three weapon cards, START plate, hints. Silent by design — the menu
+    adds no audio cues (audio.py has no matching synth)."""
+    global _MENU_OVERLAY
+    if _MENU_OVERLAY is None:
+        _MENU_OVERLAY = pygame.Surface(
+            (config.WINDOW_WIDTH, config.WINDOW_HEIGHT), pygame.SRCALPHA)
+        _MENU_OVERLAY.fill((4, 6, 10, 200))
+    s.blit(_MENU_OVERLAY, (0, 0))
+    _center_neon(s, "EMBERGATE", "industrial", 64, theme.ICE_WHITE,
+                 theme.AMBER, 24)
+    _center_text(s, "TRIAL ROOM — CHOOSE YOUR WEAPON", 19,
+                 (170, 178, 190), 118)
+    for i, (weapon, rect) in enumerate(
+            zip(config.WEAPONS, menu_card_rects())):
+        _draw_weapon_card(s, rect, i, weapon, i == game.menu_sel)
+    sel = config.WEAPONS[game.menu_sel % len(config.WEAPONS)]
+    _draw_start_plate(s, sel.name)
+    _center_text(s, "Arrows / 1-3 select · Enter start · Esc quit", 17,
+                 (170, 178, 190), 648)
+    _center_text(s, "You can switch weapons mid-run with 1/2/3 or the "
+                    "mouse wheel", 15, (140, 148, 158), 672)
 
 
 def draw_end_fade(game, s):
