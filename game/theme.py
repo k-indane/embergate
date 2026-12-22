@@ -10,6 +10,8 @@ default face that renders tofu for kana. Caches go stale across a
 pygame.quit()/init() cycle: Game.__init__ calls reset_cache().
 """
 
+import math
+
 import pygame
 
 # --- Palette (Night City Street retheme; spec §1-§5) ---------------------
@@ -23,8 +25,6 @@ CURB_EDGE = (84, 92, 99)
 GUTTER = (15, 19, 24)
 
 STEEL = (37, 42, 48)            # #252A30 — HUD bars
-STEEL_DARK = (24, 28, 33)
-STEEL_MID = (52, 58, 66)
 STEEL_EDGE = (88, 96, 104)
 RUST = (98, 60, 38)
 
@@ -35,9 +35,7 @@ CYAN_ORB = (0, 229, 255)        # #00E5FF — dash/energy orb
 GOLD = (232, 168, 56)           # #E8A838 — edgerunner jacket
 GOLD_BRIGHT = (255, 174, 43)    # #FFAE2B — active slot border
 AMBER = (255, 176, 32)
-AMBER_DIM = (128, 88, 20)
 LASER_RED = (255, 54, 54)       # #FF3636 — locked-gate laser grid
-CRIMSON = (240, 58, 58)
 TOXIC_GREEN = (108, 255, 59)    # #6CFF3B — spider-drone optic
 VIOLET = (168, 85, 255)         # #A855FF — heavy-bot plating
 ORANGE = (255, 138, 61)         # #FF8A3D — cones / beacons
@@ -162,10 +160,6 @@ def neon_text(role, size, text, color, glow=None, glow_steps=3,
     return out
 
 
-def reset_text_cache():
-    _TEXT_CACHE.clear()
-
-
 # --- Panels / steel ---------------------------------------------------------
 
 def bevel(surf, rect, fill, edge=None, width=1):
@@ -210,26 +204,8 @@ def glow(surf, pos, radius, color, rings=3, step=3, width=1):
 
 # --- Floor-tile primitives (kit helpers shared with systems/scene.py) ------
 
-def dashed_line(surf, p1, p2, dash, gap, color, width=2):
-    """Worn dashed paint between two points."""
-    import math
-    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
-    length = math.hypot(dx, dy)
-    if length < 1:
-        return
-    ux, uy = dx / length, dy / length
-    t = 0.0
-    while t < length:
-        a = (p1[0] + ux * t, p1[1] + uy * t)
-        b_end = min(t + dash, length)
-        b = (p1[0] + ux * b_end, p1[1] + uy * b_end)
-        pygame.draw.line(surf, color, a, b, width)
-        t += dash + gap
-
-
 def arrow(surf, center, angle, size, color, width=3):
     """Painted directional arrow (shaft + head) on the asphalt."""
-    import math
     cx, cy = center
     dx, dy = math.cos(angle), math.sin(angle)
     tail = (cx - dx * size, cy - dy * size)

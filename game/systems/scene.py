@@ -45,11 +45,6 @@ class RoomSpec:
         self.seed = seed
         self.sector = sector
 
-    @property
-    def play_rect(self):
-        l, t, r, b = self.play
-        return (int(l), int(t), int(r - l), int(b - t))
-
 
 def spec_from_config(seed):
     return RoomSpec(
