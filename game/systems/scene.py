@@ -25,6 +25,7 @@ import random
 import pygame
 
 from .. import config, theme
+from .props import draw_props, generate_props
 
 # Band placement constants (window 1280x720, wall 40)
 _DOOR_CLEAR = (296, 424)  # right-band keep-out around the exit gate
@@ -701,6 +702,7 @@ class Scene:
         self.box_blinkers = []    # ((x, y), phase)
         self.vents = []           # steam vent positions
         self.cables = []          # (p1, p2, sag, phase)
+        self.props = []           # generated edge clutter (PropSpec list)
 
     def bake(self):
         spec = self.spec
@@ -795,6 +797,13 @@ class Scene:
         dumpster(s, (1060, 686, 52, 24))
         cone(s, (1160, 694), self)
         cone(s, (1180, 702), self, beacon=True)
+
+        # (6b) procedural edge clutter: seed-driven environmental props
+        # lining the perimeter ring and corners. Decorative in this frozen
+        # room (see systems/props.py); placement reads only the RoomSpec, so
+        # a generated room gets a different edge layout from the same kit.
+        self.props = generate_props(spec, random.Random(spec.seed ^ 0x9E3779B9))
+        draw_props(s, self.props, rng)
 
         # (7) heavy circular cover: the four config pillars
         for px, py, pr in spec.pillars:
