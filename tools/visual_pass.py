@@ -100,8 +100,8 @@ def scene_comet_impact(out):
     g = Game(headless=True, seed=7)
     g.player.pos = (500.0, 360.0)
     g.input.mouse = (800.0, 360.0)
-    g.player.atk.switch_to(2)  # Arcane Focus
-    for _ in range(20):  # raise (0.15 s) + lockout (0.25 s)
+    g.player.weapon_index = 2  # Arcane Focus (harness: no in-run switch)
+    for _ in range(20):  # let the scene settle (equip is instant now)
         g.step()
     en.spawn_enemy(g, "stalker", (830.0, 380.0))  # stands in the blast
     g.input.heavy = True

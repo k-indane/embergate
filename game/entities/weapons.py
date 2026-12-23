@@ -68,16 +68,12 @@ class AttackExecutor:
         self.combo_expiry = -1.0
         self.heavy_cd = [0.0] * len(config.WEAPONS)
         self.ability_cd = [0.0] * len(config.WEAPONS)
-        self.switch_lock = 0.0
-        self.raise_t = 0.0
         self.time = 0.0
         self._hit_counter = 0
 
     # --- Input routing (called by Player) ---
 
     def press(self, kind: str) -> None:
-        if self.raise_t > 0.0:
-            return  # raise animation blocks attacking (§2)
         w = config.WEAPONS[self.p.weapon_index]
         if kind == "light":
             self._press_light(w)
@@ -166,15 +162,6 @@ class AttackExecutor:
         self._end_lunge()
         self.p.move_mult = 1.0
 
-    def switch_to(self, index: int) -> None:
-        if (index == self.p.weapon_index or self.switch_lock > 0.0
-                or not (0 <= index < len(config.WEAPONS))):
-            return
-        self.on_dodge_start()
-        self.p.weapon_index = index
-        self.raise_t = config.SWITCH_RAISE_TIME
-        self.switch_lock = config.SWITCH_LOCKOUT
-
     # --- Per-tick update (before player movement) ---
 
     def update(self, dt: float) -> None:
@@ -183,8 +170,6 @@ class AttackExecutor:
         for i in range(n):
             self.heavy_cd[i] = max(0.0, self.heavy_cd[i] - dt)
             self.ability_cd[i] = max(0.0, self.ability_cd[i] - dt)
-        self.switch_lock = max(0.0, self.switch_lock - dt)
-        self.raise_t = max(0.0, self.raise_t - dt)
         c = self.current
         if c is None:
             self.p.move_mult = 1.0

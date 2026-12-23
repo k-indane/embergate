@@ -78,8 +78,8 @@ def test_audio_cues_synth_headless():
     pygame.quit()
 
 
-def test_pause_controls_and_wheel_switch():
-    """§2: R restarts from pause, Q quits from pause, wheel cycles weapons."""
+def test_pause_controls():
+    """§2: R restarts from pause, Q quits from pause."""
     from game.core import State
 
     g = Game(headless=True)
@@ -95,12 +95,4 @@ def test_pause_controls_and_wheel_switch():
     pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_r))
     g2._pump_events()
     assert g2.restart_requested and not g2.running
-
-    g3 = Game(headless=True)
-    pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=5))
-    g3._pump_events()
-    assert g3.input.switch_to == 1  # wheel down from weapon 0
-    pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=4))
-    g3._pump_events()
-    assert g3.input.switch_to == 2  # wheel up wraps from weapon 0
     pygame.quit()

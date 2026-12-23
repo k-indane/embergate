@@ -129,11 +129,10 @@ def test_grade_thresholds():
 def test_weapons_used_tracked():
     g = make_game()
     for i in range(3):
-        g.player.atk.switch_to(i)
-        # Wait out the raise AND the 0.25 s switch lockout: switch_to
-        # silently no-ops while the lockout runs.
-        step_until(g, lambda g: (g.player.atk.raise_t <= 0.0
-                                 and g.player.atk.switch_lock <= 0.0), 60)
+        # Harness equips directly (gameplay has no in-run switch);
+        # let each light attack finish so it registers.
+        g.player.weapon_index = i
         g.input.light = True
         g.step()
+        step_until(g, lambda g: g.player.atk.current is None, 60)
     assert g.stats["weapons_used"] == {w.name for w in config.WEAPONS}

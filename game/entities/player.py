@@ -530,7 +530,8 @@ def render(game, screen, offset):
     held = p.weapon_index
     cur = p.atk.current
     if cur is not None and cur.weapon != held:
-        cur = None  # defensive: switching clears current; never rely on it
+        cur = None  # defensive: a direct weapon change (test harness)
+                    # can leave current stale; never rely on it
     hit = None
     if cur is not None:
         wdef = config.WEAPONS[held]

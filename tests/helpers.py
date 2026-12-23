@@ -43,7 +43,9 @@ def step_until(game: Game, predicate, max_ticks: int = 600) -> int:
 
 
 def switch_weapon(game: Game, index: int) -> None:
-    """Switch weapon and wait out the 0.15 s raise animation (§2)."""
-    game.player.atk.switch_to(index)
+    """Equip weapon `index` directly and let a few ticks run. Test
+    harness only: gameplay no longer switches in-run (operator lock
+    2026-12-23); the pre-launch menu picks the run's weapon."""
+    game.player.weapon_index = index
     for _ in range(10):
         game.step()

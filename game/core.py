@@ -62,14 +62,12 @@ class InputState:
     heavy: bool = False
     ability: bool = False
     dodge: bool = False
-    switch_to: int | None = None
 
     def clear_edges(self) -> None:
         self.light = False
         self.heavy = False
         self.ability = False
         self.dodge = False
-        self.switch_to = None
 
 
 class Game:
@@ -491,8 +489,6 @@ class Game:
                 # press_attack routes dodge buffer/cancel, then the
                 # executor starts or queues the attack.
                 self.player.press_attack(kind)
-        if inp.switch_to is not None:
-            self.player.atk.switch_to(inp.switch_to)
 
     # --- Rendering ---
 
@@ -696,12 +692,6 @@ class Game:
                         if shop_mod.try_interact(self) and self.shop \
                                 is not None and self.shop.opened:
                             self.state = State.SHOP
-                    elif event.key == pygame.K_1:
-                        self.input.switch_to = 0
-                    elif event.key == pygame.K_2:
-                        self.input.switch_to = 1
-                    elif event.key == pygame.K_3:
-                        self.input.switch_to = 2
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
                     if self.state is State.MENU:
@@ -737,16 +727,12 @@ class Game:
                     elif self.state is State.PLAY:
                         self.input.light = True
                 elif self.state is State.PLAY:
-                    # RMB heavy and wheel-switch edges: PLAY-only, same
-                    # reasoning as the keyboard edges above.
+                    # RMB heavy: PLAY-only, same reasoning as the
+                    # keyboard edges above. The wheel no longer cycles
+                    # weapons (operator lock 2026-12-23): the run keeps
+                    # the weapon it started with.
                     if event.button == 3:
                         self.input.heavy = True
-                    elif event.button == 4:  # wheel up: previous weapon (§2)
-                        self.input.switch_to = (
-                            self.player.weapon_index - 1) % len(config.WEAPONS)
-                    elif event.button == 5:  # wheel down: next weapon
-                        self.input.switch_to = (
-                            self.player.weapon_index + 1) % len(config.WEAPONS)
             elif event.type == pygame.MOUSEMOTION:
                 if self._slider_drag is not None and event.buttons[0]:
                     self._slider_apply(self._slider_drag, event.pos[0])
@@ -830,10 +816,10 @@ class Game:
 
     def _menu_confirm(self) -> None:
         """Start the run with the selected weapon and the tuned settings.
-        weapon_index is set directly — no atk.switch_to, so no raise
-        animation and no cooldown side effects at run start. The confirmed
-        sliders copy back into the session instance so a restart keeps
-        the tuning."""
+        weapon_index is set directly: the run starts locked to the
+        selected weapon (operator lock 2026-12-23 — no in-run switching
+        exists anymore). The confirmed sliders copy back into the session
+        instance so a restart keeps the tuning."""
         self.settings = settings_mod.clamp_all(
             self.pending_settings.snapshot())
         for name in settings_mod.field_names():

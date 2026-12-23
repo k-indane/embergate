@@ -5,7 +5,8 @@ GAME_DESIGN.md §9 (HUD), §7.4 (end screen and grades), retemed as
 riveted Night City steel (operator spec §5): dark-steel bars frame the
 top and bottom edges, widgets sit in recessed bezels. Every functional
 element of the original HUD is preserved (HP bar + mercy flash, dodge
-pip, ability radial, weapon slots + heavy arcs, coin counter, timer,
+pip, ability radial + heavy arc — the weapon-slot tray is gone, the
+run is locked to its starting weapon — coin counter, timer,
 wave banners, rune prompt + hover labels); only the chrome changed.
 
 Fonts and overlay surfaces are created lazily and cached once (§10.6:
@@ -426,10 +427,6 @@ def _build_overlay():
     inner = [(ax + (px - ax) * 0.72, ay + (py - ay) * 0.72)
              for px, py in plate]
     pygame.draw.polygon(s, (16, 19, 24, 255), inner)
-    # bottom-right: weapon slot tray
-    _tray(s, pygame.Rect(1146, 652, 118, 42))
-    for i in range(3):
-        pygame.draw.rect(s, (16, 19, 24, 255), (1150 + i * 34, 660, 36, 24))
     return s
 
 
@@ -541,32 +538,13 @@ def draw_hud(game, s):
         pygame.draw.arc(s, theme.STEEL_EDGE,
                         pygame.Rect(ax - 17, ay - 17, 34, 34),
                         1.5708, 1.5708 + 6.2832 * (1.0 - frac_cd), 2)
-
-    # --- bottom-right: numbered slots, active glows amber (spec §5) ---
-    slot = 34
-    sx = w - 24 - 3 * slot
-    for i, weapon in enumerate(config.WEAPONS):
-        x0 = sx + i * slot
-        active = i == wi
-        if active:
-            pygame.draw.rect(s, theme.dim(theme.GOLD_BRIGHT, 0.30),
-                             (x0 - 2, by - 2, slot, bh + 4), 1)
-            pygame.draw.rect(s, (52, 57, 66), (x0, by, slot - 4, bh))
-            pygame.draw.rect(s, theme.GOLD_BRIGHT, (x0, by, slot - 4, bh), 2)
-        else:
-            pygame.draw.rect(s, (36, 40, 47), (x0, by, slot - 4, bh))
-            pygame.draw.rect(s, (88, 95, 103), (x0, by, slot - 4, bh), 1)
-        s.blit(theme.font("digital", 13).render(
-            str(i + 1), True,
-            (226, 232, 240) if active else (150, 156, 165)),
-            (x0 + 6, by + 2))
-        hcd = p.atk.heavy_cd[i]
-        if weapon.heavy_cooldown > 0.0 and hcd > 0.0:
-            pygame.draw.arc(s, theme.STEEL_EDGE,
-                            pygame.Rect(x0, by, slot - 4, bh),
-                            1.5708,
-                            1.5708 + 6.2832 * (1.0 - hcd / weapon.heavy_cooldown),
-                            2)
+    if ab.heavy_cooldown > 0.0 and p.atk.heavy_cd[wi] > 0.0:
+        # Heavy feedback rings the socket now that the weapon-slot
+        # tray is gone (operator lock, 2026-12-23).
+        frac_hv = p.atk.heavy_cd[wi] / ab.heavy_cooldown
+        pygame.draw.arc(s, theme.STEEL_EDGE,
+                        pygame.Rect(ax - 22, ay - 22, 44, 44),
+                        1.5708, 1.5708 + 6.2832 * (1.0 - frac_hv), 2)
 
     # --- wave banner + tranche sub-banner, top-center (§7.2) ---
     if waves.banner_t > 0.0 and waves.banner_text:

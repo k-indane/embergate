@@ -56,8 +56,6 @@ RICOCHET_DASH_BLEND = 0.6
 # --- Combat globals (§4) ---
 CHAIN_WINDOW = 0.45  # after hit N's recover ends, chain input still chains
 INPUT_BUFFER = 0.25  # early press stored this long, fires at legal moment
-SWITCH_RAISE_TIME = 0.15  # raise animation blocks attacking (§2)
-SWITCH_LOCKOUT = 0.25
 SUNDER_MULT = 1.25
 SUNDER_DURATION = 3.0
 RUNE_EDGE_MULT = 1.20

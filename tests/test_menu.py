@@ -105,7 +105,7 @@ def test_number_keys_select_without_starting():
 
 def test_enter_confirms_with_selected_weapon():
     """Enter (and K_SPACE) confirm: state PLAY, weapon_index == selection.
-    Selections 1 and 2 are exercised; no raise/switch side effects."""
+    Selections 1 and 2 are exercised; the run starts locked to it."""
     sel_keys = (pygame.K_1, pygame.K_2, pygame.K_3)
     for sel, key in ((1, pygame.K_RETURN), (2, pygame.K_RETURN),
                      (0, pygame.K_SPACE)):
@@ -174,7 +174,6 @@ def test_menu_gates_gameplay_edges():
     g._pump_events()
     assert g.input.dodge is False
     assert g.input.heavy is False
-    assert g.input.switch_to is None
     pygame.quit()
 
 
