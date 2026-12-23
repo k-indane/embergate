@@ -29,6 +29,7 @@ _MENU_OVERLAY = None
 _ART_SEED = 9137  # fixed: HUD rust/rivet art is deterministic across runs
 _PROG_CACHE = {}  # lazy: 'Level 1 -> 2 -> 3' surfaces per rune level
 _CHIP_CACHE = {}  # lazy: (key, level) -> baked always-on prompt chip
+_PROMPT_CHIPS_Y = 244  # always-on chip row under the ember banner
 
 RUNE_LABELS = {
     "edge": "Edge: +20% damage",
@@ -555,7 +556,7 @@ def draw_hud(game, s):
     if waves.cache_active and not waves.door_opened:
         _center_neon(s, "Choose your ember", "industrial", 30,
                      config.NUM_GOLD, theme.AMBER, 200)
-        _draw_rune_chips(s, game.runes, 244)
+        _draw_rune_chips(s, game.runes, _PROMPT_CHIPS_Y)
         mx, my = game.input.mouse
         for pk in game.pickups:
             if isinstance(pk, Rune) and not pk.picked and not pk.fading:
@@ -572,6 +573,10 @@ def draw_hud(game, s):
                     pw = max(surf.get_width(), prog.get_width())
                     lx = int(pk.pos[0]) - pw // 2
                     ly = int(pk.pos[1]) - 34 - prog.get_height() - 3
+                    if ly < _PROMPT_CHIPS_Y + 28:
+                        # A top-ring rune's label would collide with the
+                        # always-on chip row: flip it below the rune.
+                        ly = int(pk.pos[1]) + 26
                     plate = pygame.Rect(lx - 5, ly - 3, pw + 10,
                                         surf.get_height()
                                         + prog.get_height() + 9)
