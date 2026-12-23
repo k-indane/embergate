@@ -19,19 +19,38 @@ import random
 import pygame
 
 from .. import audio, config, theme
-from ..entities.pickups import Rune
+from ..entities.pickups import RUNE_COLORS, Rune
 
 _HUD_OVERLAY = None
 _PAUSE_OVERLAY = None
 _FADE_OVERLAY = None
 _MENU_OVERLAY = None
 _ART_SEED = 9137  # fixed: HUD rust/rivet art is deterministic across runs
+_PROG_CACHE = {}  # lazy: 'Level 1 -> 2 -> 3' surfaces per rune level
 
 RUNE_LABELS = {
     "edge": "Edge: +20% damage",
     "haste": "Haste: +15% move, +10% dodge speed",
     "timing": "Timing: dodge cooldown 0.55 to 0.42",
 }
+
+# --- Ember prompt level progression (operator addendum, decision D7) ------
+# Pure presentation: the progression segments and their colors. The
+# current level reads BLUE, the level you will become is highlighted
+# (bright accent + glow), and a maxed rune reads red.
+LEVEL_BLUE = (96, 168, 255)     # the level you are at
+LEVEL_HOT = theme.GOLD_BRIGHT   # the level you will become
+LEVEL_MAX = config.NUM_RED      # maxed: red text
+LEVEL_DIM = (132, 140, 150)     # unearned levels
+
+# --- 9-slot rune stack tracker (operator addendum) -------------------------
+# Bottom-left above the HP tray: three sockets per rune color. Fixed
+# geometry shared by the baked overlay (empty sockets) and the
+# per-frame fills (stack levels).
+_TRACKER_TRAY = pygame.Rect(14, 620, 188, 28)
+_TRACKER_SLOT = 16
+_TRACKER_GAP = 3
+_TRACKER_GROUP_GAP = 8
 
 GRADE_COLORS = {
     "S": (255, 210, 122),
@@ -76,6 +95,98 @@ def reset_cache():
     _PAUSE_OVERLAY = None
     _FADE_OVERLAY = None
     _MENU_OVERLAY = None
+    _PROG_CACHE.clear()
+
+
+# --- Ember prompt progression + rune tracker pure functions ----------------
+
+def progression_segments(level, cap=None):
+    """Pure: the 'Level 1 -> 2 -> 3' segments for a rune at `level`.
+
+    Each segment is (text, kind) with kind one of dim | blue (the
+    level you are at) | hot (the level you will become, highlighted)
+    | red (maxed). At cap the top number and the MAX tag read red;
+    below cap the current number is blue and the next one is hot."""
+    cap = config.RUNE_STACK_CAP if cap is None else cap
+    level = max(0, min(cap, int(level)))
+    segs = [("Level ", "dim")]
+    for n in range(1, cap + 1):
+        if n > 1:
+            segs.append((" -> ", "dim"))
+        if level >= cap:
+            kind = "red" if n == cap else "dim"
+        elif n == level:
+            kind = "blue"
+        elif n == level + 1:
+            kind = "hot"
+        else:
+            kind = "dim"
+        segs.append((str(n), kind))
+    if level >= cap:
+        segs.append((" MAX", "red"))
+    return tuple(segs)
+
+
+def _build_progression(level):
+    """Bake the progression line once per level (§10.6: no per-frame
+    surface creation; the hot number rides theme.neon_text's cache)."""
+    font = theme.font("digital", 13)
+    colors = {"dim": LEVEL_DIM, "blue": LEVEL_BLUE, "hot": LEVEL_HOT,
+              "red": LEVEL_MAX}
+    parts = []
+    for text, kind in progression_segments(level):
+        if kind == "hot":
+            parts.append(theme.neon_text("digital", 13, text, LEVEL_HOT,
+                                         glow=theme.AMBER, glow_steps=2))
+        else:
+            parts.append(font.render(text, True, colors[kind]))
+    width = sum(p.get_width() for p in parts)
+    height = max(p.get_height() for p in parts)
+    out = pygame.Surface((width, height), pygame.SRCALPHA)
+    x = 0
+    for part in parts:
+        out.blit(part, (x, (height - part.get_height()) // 2))
+        x += part.get_width()
+    return out
+
+
+def _progression_surface(level):
+    """Lazy-cached 'Level 1 -> 2 -> 3' surface for `level` (0..cap)."""
+    level = max(0, min(config.RUNE_STACK_CAP, int(level)))
+    surf = _PROG_CACHE.get(level)
+    if surf is None:
+        surf = _build_progression(level)
+        _PROG_CACHE[level] = surf
+    return surf
+
+
+def rune_slot_rects():
+    """Fixed geometry for the 9 tracker sockets (3 per rune color,
+    edge/haste/timing groups), shared by the baked overlay and the
+    per-frame fills."""
+    rects = []
+    x = _TRACKER_TRAY.x + 5
+    y = _TRACKER_TRAY.y + 6
+    for g in range(3):
+        for i in range(3):
+            rects.append(pygame.Rect(
+                x + i * (_TRACKER_SLOT + _TRACKER_GAP), y,
+                _TRACKER_SLOT, _TRACKER_SLOT))
+        x += 3 * _TRACKER_SLOT + 2 * _TRACKER_GAP + _TRACKER_GROUP_GAP
+    return tuple(rects)
+
+
+def rune_slot_states(runer):
+    """Pure: 9 (key, filled) states for the tracker — slot i of a rune
+    key is filled while the stack level exceeds i (cap RUNE_STACK_CAP).
+    A pure function of game.runes; nothing else feeds it."""
+    states = []
+    for key in ("edge", "haste", "timing"):
+        level = max(0, min(config.RUNE_STACK_CAP,
+                           int(runer.get(key, 0) or 0)))
+        for i in range(config.RUNE_STACK_CAP):
+            states.append((key, i < level))
+    return tuple(states)
 
 
 def grade(stats):
@@ -234,6 +345,14 @@ def _build_overlay():
     _tray(s, tray)
     pygame.draw.rect(s, (14, 17, 22, 255), (20, 660, 228, 24))
     pygame.draw.circle(s, (14, 17, 22, 255), (262, 672), 12)
+    # bottom-left above the HP tray: the 9-slot rune tracker sockets
+    # (3 per rune color; the fills draw per frame from game.runes)
+    _tray(s, _TRACKER_TRAY)
+    for key, rect in zip(("edge",) * 3 + ("haste",) * 3
+                         + ("timing",) * 3, rune_slot_rects()):
+        pygame.draw.rect(s, (14, 17, 22, 255), rect)
+        pygame.draw.rect(s, (*theme.dim(RUNE_COLORS[key], 0.40), 255),
+                         rect, 1)
     # bottom-center: chamfered relic socket plate
     ax, ay = w // 2, 672
     plate = [(ax - 22, ay - 10), (ax - 14, ay - 20), (ax + 14, ay - 20),
@@ -303,7 +422,9 @@ def draw_hud(game, s):
     pygame.draw.rect(s, theme.STEEL_EDGE, (bx - 4, by - 4, bw + 8, bh + 8), 1)
 
     oc = (int(bx + bw + 18), int(by + bh // 2))
-    ready = p.dodge_cd <= 0.0
+    # Ready keys off available dash charges (base max 1 behaves exactly
+    # like the old dodge_cd gate; fleetfoot's second charge shows here).
+    ready = p.dodge_charges > 0 or p.dodging
     if ready:
         pygame.draw.circle(s, theme.dim(theme.CYAN_ORB, 0.22), oc, 13, 1)
         pygame.draw.circle(s, theme.dim(theme.CYAN_ORB, 0.40), oc, 10, 1)
@@ -319,6 +440,27 @@ def draw_hud(game, s):
         pygame.draw.arc(s, theme.dim(theme.CYAN_ORB, 0.7),
                         pygame.Rect(oc[0] - 11, oc[1] - 11, 22, 22),
                         -math.pi / 2, -math.pi / 2 + 2 * math.pi * frac_cd, 2)
+    # Fleetfoot charge pips under the orb — drawn only while the flame
+    # is owned, so the base HUD stays pixel-identical.
+    if p.max_dodge_charges > 1:
+        for i in range(p.max_dodge_charges):
+            px = oc[0] - 7 + i * 14
+            lit = i < p.dodge_charges
+            pygame.draw.circle(s, theme.CYAN_ORB if lit else (60, 66, 76),
+                               (px, oc[1] + 17), 2)
+            pygame.draw.circle(s, theme.OUTLINE, (px, oc[1] + 17), 3, 1)
+
+    # --- bottom-left: 9-slot rune stack tracker (3 per rune color) ----
+    # Pure function of game.runes; empty sockets are baked chrome, the
+    # fills draw here.
+    for (key, filled), rect in zip(rune_slot_states(game.runes),
+                                   rune_slot_rects()):
+        if filled:
+            col = RUNE_COLORS[key]
+            pygame.draw.rect(s, col, rect)
+            pygame.draw.rect(s, theme.lighten(col, 0.5),
+                             (rect.x, rect.y, rect.w, 2))
+            theme.glow(s, rect.center, 5, col, rings=1, step=2)
 
     # --- bottom-center: chamfered socket + amber relic diamond ---
     wi = p.weapon_index
@@ -371,7 +513,7 @@ def draw_hud(game, s):
         _center_neon(s, waves.sub_banner_text, "industrial", 30,
                      config.NUM_RED, (190, 50, 44), 140)
 
-    # --- rune prompt while the cache is out (§9): labels on hover ---
+    # --- rune prompt while the cache is out (§9): labels on hover ----
     if waves.cache_active and not waves.door_opened:
         _center_neon(s, "Choose your ember", "industrial", 30,
                      config.NUM_GOLD, theme.AMBER, 200)
@@ -383,15 +525,23 @@ def draw_hud(game, s):
                     label = RUNE_LABELS[pk.key]
                     surf = theme.font("industrial", 16).render(
                         label, True, (235, 240, 248))
-                    lx = int(pk.pos[0]) - surf.get_width() // 2
-                    ly = int(pk.pos[1]) - 34
-                    plate = pygame.Rect(lx - 5, ly - 3,
-                                        surf.get_width() + 10,
-                                        surf.get_height() + 6)
+                    # Decision D7: the level progression rides under
+                    # the hover label — current level blue, the level
+                    # you will become highlighted, maxed red.
+                    prog = _progression_surface(
+                        int(game.runes.get(pk.key, 0) or 0))
+                    pw = max(surf.get_width(), prog.get_width())
+                    lx = int(pk.pos[0]) - pw // 2
+                    ly = int(pk.pos[1]) - 34 - prog.get_height() - 3
+                    plate = pygame.Rect(lx - 5, ly - 3, pw + 10,
+                                        surf.get_height()
+                                        + prog.get_height() + 9)
                     pygame.draw.rect(s, (12, 15, 20), plate)
                     pygame.draw.rect(s, theme.dim(theme.GOLD_BRIGHT, 0.5),
                                      plate, 1)
-                    s.blit(surf, (lx, ly))
+                    s.blit(surf, (lx + (pw - surf.get_width()) // 2, ly))
+                    s.blit(prog, (lx + (pw - prog.get_width()) // 2,
+                                  ly + surf.get_height() + 3))
 
 
 def volume_slider_rect():
