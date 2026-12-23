@@ -386,10 +386,11 @@ def scene_roster_parade(out):
         e.facing = math.pi / 2.0  # face the player side: antennas and
                                   # optics stay clear of the caption row
     # Force two captions so the bubble system shows without waiting.
+    # Mid-caption (fade fully in) so the frame actually shows them.
     for idx in (3, 8):
         e = g.enemies[idx]
         e.taunt_line = e.TAUNTS[0]
-        e.taunt_left = config.TAUNT_TIME
+        e.taunt_left = config.TAUNT_TIME / 2.0
     g.player.pos = (g.arena.center[0], g.arena.center[1] + 200.0)
     g.input.mouse = g.arena.center
     _save(g, out, "14_roster_parade")  # static frame: the lineup pose

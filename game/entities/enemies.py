@@ -3659,36 +3659,71 @@ def render(game, screen, offset):
 
 
 def _render_taunts(game, screen, ox, oy):
-    """Caption bubbles above taunting enemies (operator ask): small
-    digital-face text on a dark plate with the kind's accent rim and a
-    tail pointing at the speaker. Fades in and out; clamped on-screen."""
-    font = theme.font("digital", 13)
+    """Boxless taunt captions (operator addendum, decision D8): floating
+    digital-face text with a slight dark outline (offset draws) and a
+    small chevron marker tying it to the speaker — no plate, no
+    background rect. Fades in and out; clamped on-screen. The Warden
+    gate line and the Emberwright phase lines ride this same path (they
+    set taunt_line/taunt_left)."""
     for e in game.enemies:
         if not isinstance(e, Enemy) or e.taunt_left <= 0.0 or not e.taunt_line:
             continue
-        surf = font.render(e.taunt_line, True, theme.lighten(e.color, 0.55))
+        surf = _caption_surface(e.taunt_line, theme.lighten(e.color, 0.55))
         w, h = surf.get_size()
-        pad = 4
-        bw, bh = w + pad * 2, h + pad * 2 - 2
-        x = int(e.pos[0]) + ox - bw // 2
-        y = int(e.pos[1]) + oy - int(e.radius) - bh - 12
-        x = min(max(x, 2), config.WINDOW_WIDTH - bw - 4)
-        y = max(2, y)
-        # fade in over 0.15 s, out over the last 0.35 s
-        elapsed = config.TAUNT_TIME - e.taunt_left
-        fade = min(1.0, elapsed / 0.15, e.taunt_left / 0.35)
-        alpha = int(215 * max(0.0, fade))
-        plate = pygame.Surface((bw, bh + 7), pygame.SRCALPHA)
-        pygame.draw.rect(plate, (8, 10, 16, alpha), (0, 0, bw, bh + 4),
-                         border_radius=4)
-        pygame.draw.rect(plate, e.color + (alpha,), (0, 0, bw, bh + 4), 1,
-                         border_radius=4)
-        # tail: small triangle pointing down at the speaker
-        pygame.draw.polygon(plate, (8, 10, 16, alpha),
-                            [(bw // 2 - 3, bh + 3), (bw // 2 + 4, bh + 3),
-                             (bw // 2, bh + 6)])
-        plate.blit(surf, (pad, pad - 1))
-        screen.blit(plate, (x, y))
+        x = int(e.pos[0]) + ox - w // 2
+        y = int(e.pos[1]) + oy - int(e.radius) - h - 8
+        x, y = _taunt_clamp(x, y, w, h)
+        fade = _taunt_fade(e.taunt_left)
+        surf.set_alpha(int(230 * max(0.0, fade)))
+        screen.blit(surf, (x, y))
+
+
+def _taunt_fade(taunt_left):
+    """Pure: caption fade 0..1 — in over 0.15 s, out over the last
+    0.35 s. Held boss/phase lines (taunt_left above TAUNT_TIME) have
+    negative elapsed and fade in from zero, exactly like before."""
+    elapsed = config.TAUNT_TIME - taunt_left
+    return min(1.0, elapsed / 0.15, taunt_left / 0.35)
+
+
+def _taunt_clamp(x, y, w, h):
+    """Pure: keep the caption on-screen (same bounds as the old plate)."""
+    x = min(max(x, 2), config.WINDOW_WIDTH - w - 4)
+    return x, max(2, y)
+
+
+# Lazy caption cache: (line, color) -> outlined surface. The taunt pools
+# are finite, so the cache is bounded; surfaces are pixel buffers and
+# stay valid across a pygame quit/init cycle.
+_TAUNT_CACHE: dict = {}
+_TAUNT_OUTLINE = (8, 10, 14)
+
+
+def _caption_surface(line, color):
+    """Baked boxless caption (§10.6: no per-frame surface creation):
+    the digital-face line with a slight dark outline (four offset
+    draws) and a small downward chevron below it tying the text to the
+    speaker. Cached per (line, color)."""
+    key = (line, color)
+    surf = _TAUNT_CACHE.get(key)
+    if surf is not None:
+        return surf
+    font = theme.font("digital", 13)
+    core = font.render(line, True, color)
+    outline = font.render(line, True, _TAUNT_OUTLINE)
+    w, h = core.get_size()
+    pad = 2
+    mark = 6  # chevron strip under the text
+    surf = pygame.Surface((w + pad * 2, h + pad * 2 + mark), pygame.SRCALPHA)
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        surf.blit(outline, (pad + dx, pad + dy))
+    surf.blit(core, (pad, pad))
+    cx = surf.get_width() // 2
+    my = h + pad * 2
+    pygame.draw.line(surf, color + (255,), (cx - 4, my), (cx, my + 3), 1)
+    pygame.draw.line(surf, color + (255,), (cx, my + 3), (cx + 4, my), 1)
+    _TAUNT_CACHE[key] = surf
+    return surf
 
 
 def _render_portals(game, screen, ox, oy):
