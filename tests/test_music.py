@@ -120,6 +120,34 @@ def test_illegal_transitions_are_ignored(stage):
     assert len(stage.loaded) == loads
 
 
+def test_music_volume_applies_live_and_clamps(stage):
+    old = music.get_music_volume()
+    try:
+        assert old == music.MUSIC_VOLUME  # the 0.45 default
+        music.begin_run()
+        assert stage.volume == music.MUSIC_VOLUME
+        music.set_music_volume(0.7)
+        assert music.get_music_volume() == 0.7
+        assert stage.volume == 0.7  # the sounding track follows at once
+        music.set_music_volume(1.5)
+        assert music.get_music_volume() == 1.0
+        music.set_music_volume(-0.5)
+        assert music.get_music_volume() == 0.0
+    finally:
+        music.set_music_volume(old)
+
+
+def test_music_volume_survives_reset(stage):
+    old = music.get_music_volume()
+    try:
+        music.set_music_volume(0.66)
+        music.reset()  # drops seams/state; the operator's volume stays
+        assert music.get_music_volume() == 0.66
+    finally:
+        music.reset()
+        music.set_music_volume(old)
+
+
 # --- the manual loop (D5, corrected) -------------------------------------------
 
 def test_run_track_loops_the_full_track_from_zero(stage, monkeypatch):

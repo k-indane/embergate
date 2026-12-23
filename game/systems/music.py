@@ -49,7 +49,7 @@ TRANSITIONS = {
 BOSS_TRACK_NAME = "V.mp3"
 BOSS_START_OFFSET = 50.0   # V.mp3 enters at 0:50 and loops that portion
 RUN_START_OFFSET = 0.0     # run tracks start at 0:00 and loop full
-MUSIC_VOLUME = 0.45        # fixed; the pause slider is the SFX master
+MUSIC_VOLUME = 0.45        # default level; the pause menu has its own slider
 START_WINDOW_MS = 250      # a track that just began cannot have ended
 
 _assets_dir_override = None
@@ -60,6 +60,7 @@ _state = SILENT
 _track = None              # path of the armed track
 _offset = 0.0              # this track's own loop start offset
 _started_ms = 0            # when the armed track began sounding
+_volume = MUSIC_VOLUME     # operator-set music level (persists across reset)
 
 
 def _now_ms():
@@ -89,7 +90,7 @@ def _load_play(path, offset):
     try:
         mixer.load(path)
         try:
-            mixer.set_volume(MUSIC_VOLUME)
+            mixer.set_volume(_volume)
         except Exception:
             pass
         mixer.play(start=offset)
@@ -194,6 +195,26 @@ def current_track():
 
 def current_offset():
     return _offset
+
+
+def get_music_volume():
+    return _volume
+
+
+def set_music_volume(v):
+    """Music volume 0.0..1.0. Applied to the sounding track at once,
+    so a pause-menu drag is heard live. Deliberately NOT reset by
+    reset(): the operator's choice survives a restart (the same
+    contract audio.set_volume keeps for SFX)."""
+    global _volume
+    _volume = max(0.0, min(1.0, float(v)))
+    if _state != SILENT:
+        mixer = _mixer()
+        if mixer is not None:
+            try:
+                mixer.set_volume(_volume)
+            except Exception:
+                pass
 
 
 def begin_run():
