@@ -132,6 +132,10 @@ class Game:
         # their handlers on the bus through the flames registry.
         self.events = events_mod.EventBus()
         self.flames_owned: set = set()
+        # Sticky per-post FLAMES offers (room_index -> flame ids): run
+        # state, reset by start_run; a crafted flame keeps showing
+        # FORGED at that post on re-visits and posts stay stable.
+        self.flame_offers_by_post: dict = {}
         # Run-long purchase bonuses (supply posts): max HP and weapon
         # damage. Reset per run by start_run; read by Player.max_hp and
         # combat._player_damage_mult.
@@ -249,6 +253,7 @@ class Game:
         # — a restart forges a clean slate and unsubscribes every
         # handler; run music starts here (menu stays silent, D4).
         flames_mod.reset(self)
+        self.flame_offers_by_post = {}  # sticky offers are run state too
         music_mod.begin_run()
         self.stats = {
             "kills": 0,

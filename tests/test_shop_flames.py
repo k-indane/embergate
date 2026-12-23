@@ -54,19 +54,28 @@ def test_offers_differ_across_seeds_sometimes():
     assert len(seen) > 1
 
 
-def test_crafted_flames_are_never_offered_again():
+def test_crafted_flame_is_never_sellable_again():
     g, idx = _shop_game()
     edge_offer = next(o for o in g.shop.flame_offers
                       if o.rune_key == "edge")
     i = g.shop.flame_offers.index(edge_offer)
     g.runes["edge"] = 3
     assert shop_mod.craft(g, i) == "crafted"
-    # Rebuilding the same post (same seed): the crafted flame is gone
-    # from the pool; the other two rune types still offer.
+    # Revisiting the same post replays the stored list: the crafted
+    # flame keeps its slot (the panel shows FORGED and crafting it
+    # again is refused), the other two rune types still offer.
     g._load_room(idx, entry_side=None)
     ids = [o.id for o in g.shop.flame_offers if o is not None]
-    assert edge_offer.id not in ids
+    assert edge_offer.id in ids  # sticky slot, FORGED state
     assert len(ids) == 3
+    assert shop_mod.craft(g, i) == "already"
+    # A different post (first visit) draws a fresh pool that excludes
+    # the owned set: the crafted flame is never offered for sale.
+    other = next(j for j, n in enumerate(g.dungeon.nodes)
+                 if n.kind == "shop" and j != idx)
+    g._load_room(other, entry_side=None)
+    other_ids = [o.id for o in g.shop.flame_offers if o is not None]
+    assert edge_offer.id not in other_ids
 
 
 def test_offers_use_the_private_rng_not_game_rng():
@@ -189,3 +198,38 @@ def test_trade_panel_renders_with_flames():
     shop_mod.craft(g, 0)
     g.render()
     pygame.quit()
+
+
+# --- sticky per-post offers ---------------------------------------------------
+
+def test_offers_stored_on_run_state():
+    g, idx = _shop_game()
+    assert g.flame_offers_by_post.get(idx) == _offer_ids(g.shop)
+
+
+def test_revisit_replays_the_stored_offers():
+    g, idx = _shop_game()
+    first = _offer_ids(g.shop)
+    # Re-visit the same post: the stored list replays exactly.
+    g._load_room(idx, entry_side=None)
+    assert _offer_ids(g.shop) == first
+
+
+def test_crafted_flame_stays_forged_at_its_post():
+    g, idx = _shop_game()
+    flame = g.shop.flame_offers[0]
+    g.runes[flame.rune_key] = config.RUNE_STACK_CAP
+    assert shop_mod.craft(g, 0) == "crafted"
+    assert flame.id in g.flames_owned
+    # Re-visit: the crafted flame still occupies its slot (the panel's
+    # FORGED state), and forging it again is refused.
+    g._load_room(idx, entry_side=None)
+    assert _offer_ids(g.shop)[0] == flame.id
+    assert shop_mod.craft(g, 0) == "already"
+
+
+def test_offers_reset_on_start_run():
+    g, _ = _shop_game()
+    g.start_run()  # restart: a clean slate for offers and ownership
+    assert g.flame_offers_by_post == {}
+    assert g.flames_owned == set()

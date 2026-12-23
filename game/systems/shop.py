@@ -104,6 +104,7 @@ class ShopState:
     def __init__(self, game, room_number: int, room_index: int):
         self.game = game
         self.room_number = room_number
+        self.room_index = room_index  # sticky FLAMES offers key on it
         self.opened = False          # trade panel visible
         self.message = ""
         self.message_t = 0.0
@@ -139,13 +140,28 @@ class ShopState:
         """D2: three forge slots — one uncrafted flame per rune type
         when the catalog allows, drawn off the private _rng. Crafted
         flames are never offered again (the owned set is run state);
-        an exhausted rune type leaves an empty slot."""
+        an exhausted rune type leaves an empty slot.
+
+        Sticky per post: offers are built ONCE per post per run and
+        stored on the run state, so a crafted flame keeps showing
+        FORGED at that post on re-visits and every post's list stays
+        stable. The first-visit draw order (stock, enter line, offers)
+        keeps the economy RNG sequence untouched. Never game.rng."""
+        store = getattr(self.game, "flame_offers_by_post", None)
+        if store is not None and self.room_index in store:
+            by_id = {f.id: f for f in flames_mod.FLAMES}
+            self.flame_offers = [by_id.get(fid) for fid in
+                                 store[self.room_index]]
+            return
         owned = getattr(self.game, "flames_owned", frozenset())
         offers = []
         for key in flames_mod.RUNE_KEYS:
             pool = [f for f in flames_mod.FLAMES
                     if f.rune_key == key and f.id not in owned]
             offers.append(self._rng.choice(pool) if pool else None)
+        if store is not None:
+            store[self.room_index] = [f.id if f is not None else None
+                                      for f in offers]
         self.flame_offers = offers
 
     def say(self, line: str):
