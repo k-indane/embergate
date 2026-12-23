@@ -123,3 +123,40 @@ Frame checks (vision pass over the saved PNGs):
   rims) above the HP tray.
 - 14_roster_parade: two captions render as floating outlined text
   with chevrons — no plate, no background rect.
+
+## Integration notes (2026-12-22, post-arena)
+
+The operator's five asks ran through the arena: three parallel
+candidates on three design paths, a cross-judge that re-ran every
+gate in each worktree, then a base pick and grafts.
+
+- **Base: this candidate** (registry + event dispatch). It won the
+  c1-vs-c2 tiebreak on §10.6 surface-caching discipline, the
+  73-test behaviour net, and the music state machine with test
+  seams; the judge re-ran all four gates green here. Merged into
+  main as a fast-forward of arena/ember-c1.
+- **Grafts onto the base** (each its own commit on main):
+  - c2 — held boss/phase taunt lines show at once through the
+    overshoot (adapted to `elapsed < 0` so the fire instant still
+    fades in).
+  - c2 — always-visible 'KEY Level 1 -> 2 -> 3' chips under the
+    ember prompt, re-baked through the per-level cache here.
+  - c2 — 250 ms start-window guard on the music loop.
+  - c3 — `reset_taunt_cache()` wired into Game init.
+  - c3 — leader line + dot speaker marker (replaces the baked
+    chevron; the tie tracks the actual enemy).
+  - c3 — sticky per-post FLAMES offers on run state (a crafted
+    flame keeps its slot showing FORGED; other posts never offer
+    an owned flame).
+- **Rejected:** c2's per-frame font.render caption/chip path, c2's
+  polling music as the base architecture, c3's AbilityKit/RunModel
+  aggregate wholesale, c3's dead AbilityKit.reset path.
+- **Frame-review fixes** (vision passes over the saved PNGs):
+  hover labels flip below top-ring runes (chip-row collision);
+  caption marker brightened and lengthened; eight-offset caption
+  outline; opaque chip backing plate (a saw blade behind the row
+  washed out the TIMING numbers at lower opacity).
+- **Verification on main:** pytest 338 green; visual_pass 18 PNGs;
+  bot + bot --full --easy exit 0 (victory, 20/20 rooms); live-run
+  music probe: run track from 0:00, V.mp3 at 0:50 on boss-room
+  entry, 600-tick loop clean; frames 05/14/16 vision-confirmed.
