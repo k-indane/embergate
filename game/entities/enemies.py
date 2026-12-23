@@ -3671,7 +3671,7 @@ def _render_taunts(game, screen, ox, oy):
         surf = _caption_surface(e.taunt_line, theme.lighten(e.color, 0.55))
         w, h = surf.get_size()
         x = int(e.pos[0]) + ox - w // 2
-        y = int(e.pos[1]) + oy - int(e.radius) - h - 8
+        y = int(e.pos[1]) + oy - int(e.radius) - h - 14
         x, y = _taunt_clamp(x, y, w, h)
         fade = _taunt_fade(e.taunt_left)
         # Speaker tie: a short leader line + dot from the caption's
@@ -3680,8 +3680,9 @@ def _render_taunts(game, screen, ox, oy):
         ex = int(e.pos[0]) + ox
         ey = int(e.pos[1]) + oy - int(e.radius) - 3
         if ey > y + h + 1:
-            mark = theme.mix(config.FLOOR_COLOR, e.color,
-                             0.25 + 0.45 * fade)
+            mark = theme.mix(config.FLOOR_COLOR,
+                             theme.lighten(e.color, 0.35),
+                             0.55 + 0.45 * fade)
             pygame.draw.line(screen, mark, (x + w // 2, y + h), (ex, ey), 1)
             pygame.draw.circle(screen, mark, (ex, ey), 1)
         surf.set_alpha(int(230 * max(0.0, fade)))
