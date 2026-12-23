@@ -28,6 +28,7 @@ _HUD_OVERLAY = None
 _PAUSE_OVERLAY = None
 _FADE_OVERLAY = None
 _MENU_OVERLAY = None
+_END_BG = None    # baked death-screen backdrop (lazy, like the overlays)
 _ART_SEED = 9137  # fixed: HUD rust/rivet art is deterministic across runs
 _PROG_CACHE = {}  # lazy: 'Level 1 -> 2 -> 3' surfaces per rune level
 _CHIP_CACHE = {}  # lazy: (key, level) -> baked always-on prompt chip
@@ -95,11 +96,12 @@ WEAPON_MENU = {
 def reset_cache():
     """Drop cached fonts and overlay surfaces. They go stale across a
     pygame.quit()/init() cycle, so every new Game calls this."""
-    global _HUD_OVERLAY, _PAUSE_OVERLAY, _FADE_OVERLAY, _MENU_OVERLAY
+    global _HUD_OVERLAY, _PAUSE_OVERLAY, _FADE_OVERLAY, _MENU_OVERLAY, _END_BG
     _HUD_OVERLAY = None
     _PAUSE_OVERLAY = None
     _FADE_OVERLAY = None
     _MENU_OVERLAY = None
+    _END_BG = None
     _PROG_CACHE.clear()
     _CHIP_CACHE.clear()
     _CHIP_BACKING.clear()
@@ -991,8 +993,45 @@ def _weapon_breakdown(game):
     return " (" + ", ".join(parts) + ")" if parts else ""
 
 
+def _end_background():
+    """Bake the death-screen backdrop once (§10.6): a Night City dusk —
+    dark steel sky fading into an ember horizon with drifting sparks.
+    Deterministic art (fixed seed), opaque, cached like the overlays."""
+    global _END_BG
+    if _END_BG is not None:
+        return _END_BG
+    w, h = config.WINDOW_WIDTH, config.WINDOW_HEIGHT
+    surf = pygame.Surface((w, h))
+    top = (8, 10, 16)     # near-black steel sky
+    bot = (48, 22, 12)    # ember-lit horizon
+    for y in range(h):
+        t = (y / float(h - 1)) ** 1.6   # the glow concentrates low
+        col = tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3))
+        pygame.draw.line(surf, col, (0, y), (w, y))
+    glow = theme.mix(config.NUM_RED, theme.AMBER, 0.45)
+    for r, a in ((360, 22), (260, 30), (170, 40), (95, 52)):
+        ring = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+        pygame.draw.circle(ring, (*glow, a), (r, r), r)
+        surf.blit(ring, (w // 2 - r, h - 70 - r))
+    rnd = random.Random(_ART_SEED + 17)
+    for _ in range(70):
+        x = rnd.randrange(16, w - 16)
+        yf = rnd.random()
+        y = int(h - 30 - yf * (h - 120))     # mostly low, some spread
+        size = rnd.choice((1, 1, 2, 2, 3))
+        col = rnd.choice((theme.AMBER, config.NUM_GOLD, (214, 96, 44)))
+        spark = pygame.Surface((size * 2 + 2, size * 2 + 2), pygame.SRCALPHA)
+        pygame.draw.circle(spark, (*col, int(80 + 150 * (1.0 - yf))),
+                           (size + 1, size + 1), size)
+        surf.blit(spark, (x, y))
+    _END_BG = surf
+    return surf
+
+
 def draw_end_screen(game, s):
-    s.fill(config.BG_COLOR)  # opaque: the arena must not bleed through
+    # Themed backdrop instead of flat black: the baked ember dusk
+    # paints over everything (the arena must not bleed through).
+    s.blit(_end_background(), (0, 0))
     w = config.WINDOW_WIDTH
     # neon trim framing the run report
     pygame.draw.rect(s, theme.dim(theme.NEON_PINK, 0.5), (24, 72, w - 48, 2))
