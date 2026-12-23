@@ -64,6 +64,13 @@ def _basenames(paths):
     return {os.path.basename(p) for p in paths}
 
 
+def _past_start_window(monkeypatch):
+    """Advance the loop guard's clock past START_WINDOW_MS."""
+    monkeypatch.setattr(
+        music, "_now_ms",
+        lambda: music._started_ms + music.START_WINDOW_MS + 1)
+
+
 # --- the state machine and its named transitions ------------------------------
 
 def test_transition_table_is_named():
@@ -115,20 +122,35 @@ def test_illegal_transitions_are_ignored(stage):
 
 # --- the manual loop (D5, corrected) -------------------------------------------
 
-def test_run_track_loops_the_full_track_from_zero(stage):
+def test_run_track_loops_the_full_track_from_zero(stage, monkeypatch):
     music.begin_run()
     stage.busy = False
+    _past_start_window(monkeypatch)
     music.tick()
     assert stage.played[-1] == music.RUN_START_OFFSET  # restart at 0:00
 
 
-def test_boss_track_loops_the_portion_from_fifty(stage):
+def test_boss_track_loops_the_portion_from_fifty(stage, monkeypatch):
     music.begin_run()
     music.begin_boss()
     stage.busy = False
+    _past_start_window(monkeypatch)
     music.tick()
     assert stage.played[-1] == music.BOSS_START_OFFSET  # restart at 0:50
     assert music.current_track().endswith(music.BOSS_TRACK_NAME)
+
+
+def test_start_window_blocks_an_instant_replay(stage, monkeypatch):
+    """A track that just began cannot have ended: tick() inside the
+    start window must not replay (the replay-storm guard)."""
+    music.begin_run()
+    stage.busy = False
+    played = len(stage.played)
+    music.tick()
+    assert len(stage.played) == played  # inside the window: no replay
+    _past_start_window(monkeypatch)
+    music.tick()
+    assert len(stage.played) == played + 1  # window passed: the loop runs
 
 
 def test_tick_while_busy_is_silent(stage):

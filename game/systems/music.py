@@ -50,6 +50,7 @@ BOSS_TRACK_NAME = "V.mp3"
 BOSS_START_OFFSET = 50.0   # V.mp3 enters at 0:50 and loops that portion
 RUN_START_OFFSET = 0.0     # run tracks start at 0:00 and loop full
 MUSIC_VOLUME = 0.45        # fixed; the pause slider is the SFX master
+START_WINDOW_MS = 250      # a track that just began cannot have ended
 
 _assets_dir_override = None
 _pick = random.Random()    # plain, unseeded — presentation only
@@ -58,6 +59,12 @@ _enabled = False
 _state = SILENT
 _track = None              # path of the armed track
 _offset = 0.0              # this track's own loop start offset
+_started_ms = 0            # when the armed track began sounding
+
+
+def _now_ms():
+    """Clock seam: tests monkeypatch this to advance the loop guard."""
+    return pygame.time.get_ticks()
 
 
 # --- mixer plumbing (every call no-op safe; the game must still run) ------
@@ -78,7 +85,7 @@ def _load_play(path, offset):
     mixer = _mixer()
     if mixer is None:
         return False
-    global _track
+    global _track, _started_ms
     try:
         mixer.load(path)
         try:
@@ -90,6 +97,7 @@ def _load_play(path, offset):
         _track = None
         return False
     _track = path
+    _started_ms = _now_ms()
     return True
 
 
@@ -249,4 +257,6 @@ def tick():
             return
     except Exception:
         return
+    if _now_ms() - _started_ms < START_WINDOW_MS:
+        return  # just armed: a replay storm cannot start inside the window
     _load_play(_track, _offset)
