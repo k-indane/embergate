@@ -3680,9 +3680,13 @@ def _render_taunts(game, screen, ox, oy):
 
 def _taunt_fade(taunt_left):
     """Pure: caption fade 0..1 — in over 0.15 s, out over the last
-    0.35 s. Held boss/phase lines (taunt_left above TAUNT_TIME) have
-    negative elapsed and fade in from zero, exactly like before."""
+    0.35 s. Held boss/phase lines (taunt_left above TAUNT_TIME) show
+    at once: the baseline renderer kept their text opaque through the
+    overshoot, so a negative elapsed fades to 1.0, never 0. The fire
+    instant (elapsed == 0) still starts the fade-in."""
     elapsed = config.TAUNT_TIME - taunt_left
+    if elapsed < 0.0:
+        return 1.0
     return min(1.0, elapsed / 0.15, taunt_left / 0.35)
 
 

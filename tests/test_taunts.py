@@ -13,7 +13,7 @@ def test_fade_curve_is_pure():
     assert en._taunt_fade(T) == 0.0          # just fired: fading in
     assert en._taunt_fade(T / 2) == 1.0      # mid-caption: full
     assert 0.0 < en._taunt_fade(0.1) < 1.0   # last 0.35 s: fading out
-    assert en._taunt_fade(T + 0.6) <= 0.0    # held boss line: not yet
+    assert en._taunt_fade(T + 0.6) == 1.0    # held boss line: shows at once
 
 
 def test_clamp_keeps_captions_on_screen():
