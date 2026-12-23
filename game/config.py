@@ -705,6 +705,23 @@ NEXUS_EVADE_TIME = 0.16
 NEXUS_EVADE_SPEED = 430.0
 NEXUS_EVADE_COOLDOWN = 1.4
 
+# --- Crafted flames (Embergate "Ember & Flame" addendum) ---
+# The catalog lives in game/systems/flames.py (registry + event
+# handlers); these are the numeric effects the handlers apply.
+FLAME_REAPER_RADIUS = 46.0    # pyre reaper: ember pool size
+FLAME_REAPER_LIFE = 2.5       # ...pool lifetime
+FLAME_REAPER_TICK = 0.5       # ...tick interval
+FLAME_REAPER_DAMAGE = 3.0     # ...damage per tick
+FLAME_SLIPSTREAM_MULT = 1.25  # dodge end: move-speed burst
+FLAME_SLIPSTREAM_DUR = 1.2
+FLAME_HEAD_START_MULT = 1.20  # room entry: move-speed warm-up
+FLAME_HEAD_START_DUR = 3.0
+FLAME_VELOCITY_MULT = 1.30    # dash start: dodge-speed boost
+FLAME_CLOCKWORK_RIPOSTE = 0.6  # perfect dodge: extra riposte window
+FLAME_FEATHER_STEP_MULT = 0.75  # dodge end: cooldown cut multiplier
+FLAME_GEAR_GRIND_CD = 0.08    # landed hit: dodge-cooldown shave
+FLAME_FLEETFOOT_CHARGES = 1   # passive: extra dash charge
+
 # --- Colors (Night City retheme; spec §1-§5. Gameplay values above are
 # untouched — these are presentation constants only.) ---
 FLOOR_COLOR = (19, 24, 30)  # #13181E dark desaturated walkable asphalt

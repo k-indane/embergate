@@ -15,6 +15,7 @@ Damage pipeline (§4, synthesized): final = base × rune_mult × riposte_mult
 from .. import audio, config
 from ..mathx import (circles_overlap, vadd, vdot, vlength, vsub, vscale,
                      vunit)
+from .events import HIT_LANDED, PERFECT_DODGE
 
 
 def _player_damage_mult(game) -> float:
@@ -95,15 +96,22 @@ def hit_enemy(game, target, damage, kb_dir, knockback=0.0, effects=(),
     else:
         game.add_shake(2.5, 0.08)
     audio.play("heavy_land" if heavy else "hit")
+    killed = False
     if target.hp <= 0.0:
         target.hp = 0.0
         target.alive = False
+        killed = True
         game.add_hitstop(config.HITSTOP_KILL)
         game.stats["kills"] += 1
         if weapon is not None:
             game.stats["kills_by_weapon"][weapon] = \
                 game.stats["kills_by_weapon"].get(weapon, 0) + 1
         game.on_enemy_killed(target)
+    # The seam fires once per landed direct hit (tick_damage/DoT ticks
+    # deliberately do NOT fire it — crafted flames subscribe here, and
+    # burning re-triggering their own burn would be a feedback loop).
+    game.events.fire(HIT_LANDED, target=target, damage=dmg, heavy=heavy,
+                     weapon=weapon, killed=killed)
     return dmg
 
 
@@ -168,6 +176,9 @@ def damage_player(game, amount, kb_dir=None, owner=None, knockback=None) -> floa
         extend = getattr(owner, "extend_recovery", None)
         if callable(extend):
             extend(config.WHIFF_PUNISH_RECOVER)
+        # The seam fires after the existing rewards (crafted flames
+        # like clockwork heart extend the riposte window they see).
+        game.events.fire(PERFECT_DODGE, player=p, owner=owner)
     return 0.0
 
 

@@ -38,6 +38,8 @@ CUE_NAMES = (
     # The Emberwright (final boss): voice + move/phase cues.
     "voice_emberwright", "shard_volley", "forge_nova", "gate_call",
     "meteor_wind", "phase_break",
+    # Ember & Flame addendum: crafted-flame cues.
+    "flame_craft", "flame_proc", "flame_boom",
 )
 
 _rng = random.Random(20261221)
@@ -444,6 +446,20 @@ def _build(name):
                     _seq(_noise(0.06, vol=0.14, hp=3000.0),
                          _tone(1240.0, 0.12, vol=0.10, f1=830.0,
                                attack=0.004, release=0.08), gap=0.03))
+    if name == "flame_craft":
+        # the forge answers: anvil strike under a rising two-note chime
+        return _mix(_tone(180.0, 0.12, "square", vol=0.22, f1=90.0),
+                    _seq(_tone(880.0, 0.06, vol=0.14),
+                         _tone(1320.0, 0.10, vol=0.12, attack=0.004,
+                               release=0.05), gap=0.05))
+    if name == "flame_proc":
+        # a quiet bright tick: flame abilities landing on existing hooks
+        return _mix(_tone(1240.0, 0.05, vol=0.12, f1=1660.0),
+                    _noise(0.03, vol=0.08, hp=4000.0))
+    if name == "flame_boom":
+        # pyre reaper: a small forge-detonation thud
+        return _mix(_tone(90.0, 0.18, vol=0.35, f1=45.0, attack=0.002),
+                    _noise(0.10, vol=0.20, lp=900.0))
     raise KeyError(name)
 
 

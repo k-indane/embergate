@@ -12,6 +12,8 @@ import pygame
 
 from .. import audio, config, theme
 from ..mathx import Vec2, angle_to, clamp_len, vadd, vlength, vscale, vunit
+from ..systems import events as events_mod
+from ..systems import flames
 from .weapons import AttackExecutor
 
 
@@ -37,6 +39,19 @@ class Player:
         self.dodge_dir: Vec2 = (1.0, 0.0)
         self.dodge_cd: float = 0.0
         self.buffered_attack: str | None = None
+        # Dash charges (Ember & Flame addendum): 1 base; FLEETFOOT (a
+        # crafted flame) raises the max to 2 — the second charge is the
+        # "dash twice" the operator asked for. Charges refill when the
+        # cooldown completes; the base game is unchanged (max 1 behaves
+        # exactly like the old dodge_cd gate).
+        self.dodge_charges: int = self.max_dodge_charges
+
+        # Timed buffs from crafted flames (registry handlers write these;
+        # nothing here knows which flame fired).
+        self.speed_buff_t: float = 0.0    # move-speed burst remaining
+        self.speed_buff_mult: float = 1.0
+        self.dodge_boost_t: float = 0.0   # dodge-speed boost remaining
+        self.dodge_boost_mult: float = 1.0
 
         # Defensive timers
         self.mercy_t: float = 0.0
@@ -45,6 +60,12 @@ class Player:
     @property
     def iframes_active(self) -> bool:
         return self.dodging or self.mercy_t > 0.0
+
+    @property
+    def max_dodge_charges(self) -> int:
+        """Dash charges available: 1 base, plus the passive bonus from
+        owned flames (fleetfoot). Read off the registry, not an if-chain."""
+        return 1 + flames.dodge_charge_bonus(self.game)
 
     @property
     def max_hp(self) -> float:
@@ -73,15 +94,25 @@ class Player:
     def _rune(self, key: str) -> bool:
         return self._rune_level(key) > 0
 
+    def apply_move_buff(self, mult: float, dur: float) -> None:
+        """Timed move-speed buff (crafted flames: slipstream, head
+        start). Last writer wins; the timer never shrinks."""
+        self.speed_buff_mult = float(mult)
+        self.speed_buff_t = max(self.speed_buff_t, float(dur))
+
     def _max_speed(self) -> float:
         lvl = self._rune_level("haste")
         mult = 1.0 + (config.RUNE_HASTE_MOVE_MULT - 1.0) * lvl
+        if self.speed_buff_t > 0.0:
+            mult *= self.speed_buff_mult
         return config.PLAYER_MAX_SPEED * mult * self._setting(
             "player_speed_mult", 1.0)
 
     def _dodge_speed(self) -> float:
         lvl = self._rune_level("haste")
         mult = 1.0 + (config.RUNE_HASTE_DODGE_MULT - 1.0) * lvl
+        if self.dodge_boost_t > 0.0:
+            mult *= self.dodge_boost_mult
         return config.DODGE_SPEED * mult
 
     def dodge_cooldown(self) -> float:
@@ -103,10 +134,24 @@ class Player:
             self.mercy_t = max(0.0, self.mercy_t - dt)
         if self.riposte_t > 0.0:
             self.riposte_t = max(0.0, self.riposte_t - dt)
+        # Crafted-flame buff timers (slipstream/head start move burst;
+        # velocity dodge boost).
+        if self.speed_buff_t > 0.0:
+            self.speed_buff_t = max(0.0, self.speed_buff_t - dt)
+        if self.dodge_boost_t > 0.0:
+            self.dodge_boost_t = max(0.0, self.dodge_boost_t - dt)
         # Dodge cooldown ticks in every state except mid-dodge; it starts
         # at dodge end or at the cancel tick (§3.2).
         if not self.dodging and self.dodge_cd > 0.0:
             self.dodge_cd = max(0.0, self.dodge_cd - dt)
+        # Charge refill (Ember & Flame addendum): once the cooldown is
+        # done, every charge is back. With the base max of 1 this is
+        # exactly the old dodge_cd gate; fleetfoot refills to 2. The
+        # unconditional form also self-heals a room swap or a mid-run
+        # craft while the cooldown was already complete.
+        if (not self.dodging and self.dodge_cd <= 0.0
+                and self.dodge_charges < self.max_dodge_charges):
+            self.dodge_charges = self.max_dodge_charges
 
         # Knockback decay (§3.1).
         klen = vlength(self.kb)
@@ -127,6 +172,11 @@ class Player:
             if self.dodge_t >= config.DODGE_DURATION:
                 self.dodging = False
                 self.dodge_cd = self.dodge_cooldown()
+                # Dodge ended: fire the seam (flames like feather step
+                # shorten the cooldown they just started).
+                if self.game is not None:
+                    self.game.events.fire(events_mod.DODGE_END,
+                                          player=self)
                 # Buffered attack input fires at dodge end (§3.2).
                 if self.buffered_attack is not None:
                     kind = self.buffered_attack
@@ -152,13 +202,17 @@ class Player:
             allow_door_pass=True)
 
     def try_dodge(self, move_input: Vec2) -> bool:
-        """Start a dodge. Direction is the move input, else the aim vector."""
-        if self.dodging or self.dodge_cd > 0.0:
+        """Start a dodge. Direction is the move input, else the aim vector.
+
+        Gated on available dash charges: 1 base, 2 with the fleetfoot
+        flame (the cooldown completing refills them — see update())."""
+        if self.dodging or self.dodge_charges <= 0:
             return False
         if vlength(move_input) > 0.0:
             self.dodge_dir = vunit(move_input)
         else:
             self.dodge_dir = (math.cos(self.aim), math.sin(self.aim))
+        self.dodge_charges -= 1
         self.dodging = True
         self.dodge_t = 0.0
         self.ghost_t = 0.0
@@ -167,6 +221,7 @@ class Player:
         audio.play("dodge")
         if self.game is not None:
             self.game.stats["dodges"] += 1
+            self.game.events.fire(events_mod.DASH_START, player=self)
         return True
 
     def press_attack(self, kind: str) -> str:
@@ -183,6 +238,11 @@ class Player:
                 return "buffered"
             self.dodging = False
             self.dodge_cd = self.dodge_cooldown()
+            self.dodge_boost_t = 0.0  # the boost dies with the dodge
+            # A cancel is a dodge end too: fire the seam after the
+            # cooldown starts (flames may shorten it).
+            if self.game is not None:
+                self.game.events.fire(events_mod.DODGE_END, player=self)
             self.atk.on_dodge_start()
             self.atk.press(kind)
             return "cancelled"

@@ -22,7 +22,11 @@ from .entities.pickups import update_pickups
 from .entities.player import Player, render as render_player
 from .entities.projectiles import update_projectiles
 from .mathx import Vec2
-from .systems import combat, shop as shop_mod, ui
+from .systems import combat
+from .systems import events as events_mod
+from .systems import flames as flames_mod
+from .systems import music as music_mod
+from .systems import shop as shop_mod, ui
 from .systems.atmosphere import Atmosphere
 from .systems.camera import Shake
 from .systems.cutscene import Cutscene
@@ -80,6 +84,11 @@ class Game:
         theme.reset_cache()  # theme font caches go stale the same way
         audio.reset()     # mixer Sounds from a previous quit are stale
         self.headless = headless
+        # Ember & Flame addendum: music is presentation-only and never
+        # plays in a headless game (invariant); reset() also drops any
+        # stale test seams from a previous Game.
+        music_mod.reset()
+        music_mod.set_enabled(not headless)
         self.screen = pygame.display.set_mode(
             (config.WINDOW_WIDTH, config.WINDOW_HEIGHT)
         )
@@ -115,6 +124,12 @@ class Game:
         self.gatekeeper = False
         self.shop = None
         self.cutscene = None
+        # Ember & Flame addendum: the typed event seam (systems/events)
+        # and the run's owned-flame set. The owned set is run state —
+        # start_run resets it (decision D2); crafted flames subscribe
+        # their handlers on the bus through the flames registry.
+        self.events = events_mod.EventBus()
+        self.flames_owned: set = set()
         # Run-long purchase bonuses (supply posts): max HP and weapon
         # damage. Reset per run by start_run; read by Player.max_hp and
         # combat._player_damage_mult.
@@ -228,6 +243,11 @@ class Game:
         self.bonus_max_hp = 0.0
         self.bonus_dmg_mult = 1.0
         self.cutscene = None
+        # Ember & Flame addendum: the owned-flame set is run state (D2)
+        # — a restart forges a clean slate and unsubscribes every
+        # handler; run music starts here (menu stays silent, D4).
+        flames_mod.reset(self)
+        music_mod.begin_run()
         self.stats = {
             "kills": 0,
             "perfect_dodges": 0,
@@ -293,8 +313,10 @@ class Game:
         if kind == "boss":
             # The final hall: the Emberwright's intro cutscene owns the
             # entrance; he spawns when it ends (the wave plan carries no
-            # orders — see encounters.final_plan).
+            # orders — see encounters.final_plan). V.mp3 starts here
+            # (D4): the boss track rides the cutscene into the fight.
             self.cutscene = Cutscene(self)
+            music_mod.begin_boss()
         self.enemies = []
         self.portals = []
         self.projectiles = []
@@ -306,6 +328,7 @@ class Game:
         p.dodging = False
         p.dodge_t = 0.0
         p.dodge_cd = 0.0
+        p.dodge_charges = p.max_dodge_charges  # fleetfoot survives room swaps
         p.lunge_vel = None
         spot = None
         if entry_side is not None:
@@ -330,6 +353,9 @@ class Game:
             self, enabled=self._auto_waves, plan=plan, room_kind=kind,
             room_count=(len(self.dungeon.nodes)
                         if self.dungeon is not None else 1))
+        # The room is fully built: fire the seam (run start loads room
+        # 0 through here; the boss kind rides the cutscene above).
+        self.events.fire(events_mod.ROOM_START, index=index, kind=kind)
 
     def begin_room_transition(self, door) -> None:
         """Walk-through on a non-final room: fade out, load the next
@@ -442,6 +468,7 @@ class Game:
             self.waves.update(dt)
             if self.waves.ended:
                 self.state = State.END
+                music_mod.end_run()  # D4: music stops at run end
             self.stats["time"] += config.STEP
         self.input.clear_edges()
         self.ticks += 1
@@ -578,6 +605,7 @@ class Game:
         while self.running:
             frame_dt = min(self.clock.tick(config.FPS) / 1000.0, 0.1)
             self._pump_events()
+            music_mod.tick()  # manual loop per D5 (no-op when disabled)
             if self.state is State.PLAY:
                 acc += frame_dt
                 while acc >= config.STEP:
@@ -626,10 +654,18 @@ class Game:
                 elif (self.state is State.SHOP
                         and event.key in (pygame.K_1, pygame.K_2,
                                           pygame.K_3, pygame.K_4,
-                                          pygame.K_5, pygame.K_6)):
-                    shop_mod.buy(self, (pygame.K_1, pygame.K_2, pygame.K_3,
-                                        pygame.K_4, pygame.K_5,
-                                        pygame.K_6).index(event.key))
+                                          pygame.K_5, pygame.K_6,
+                                          pygame.K_7, pygame.K_8,
+                                          pygame.K_9)):
+                    # 1-6 buy a coin row; 7-9 forge a FLAMES slot.
+                    idx = (pygame.K_1, pygame.K_2, pygame.K_3,
+                           pygame.K_4, pygame.K_5, pygame.K_6,
+                           pygame.K_7, pygame.K_8,
+                           pygame.K_9).index(event.key)
+                    if idx < 6:
+                        shop_mod.buy(self, idx)
+                    else:
+                        shop_mod.craft(self, idx - 6)
                 elif event.key == pygame.K_r and self.state in (State.END,
                                                                 State.PAUSE):
                     self.running = False
@@ -682,6 +718,10 @@ class Game:
                         row = shop_mod.row_hit(event.pos)
                         if row is not None:
                             shop_mod.buy(self, row)
+                        else:
+                            forge = shop_mod.flame_hit(event.pos)
+                            if forge is not None:
+                                shop_mod.craft(self, forge)
                     elif (self.state is State.PAUSE
                             and ui.volume_slider_hit(event.pos)):
                         self._volume_drag = True

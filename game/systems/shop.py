@@ -27,7 +27,9 @@ from dataclasses import dataclass
 import pygame
 
 from .. import audio, config, theme
+from ..entities.pickups import RUNE_COLORS
 from ..mathx import vdist
+from . import flames as flames_mod
 
 MERCHANT_NAME = "FENCE-9"
 
@@ -56,6 +58,15 @@ LINES_EXIT = (
     "The gate remembers.",
     "Walk sharp, runner.",
     "Do come again. Probably not.",
+)
+LINES_CRAFT = (
+    "The forge answers. Once forged, once.",
+    "Three stacks, one flame. Fair trade.",
+    "Burn it well — it's yours alone.",
+)
+LINES_CRAFT_DENY = (
+    "Three of a kind, runner. You've got fewer.",
+    "The forge wants all three. No half-stacks.",
 )
 
 
@@ -91,11 +102,13 @@ class ShopState:
     """One supply post's live state (inventory, panel, merchant voice)."""
 
     def __init__(self, game, room_number: int, room_index: int):
+        self.game = game
         self.room_number = room_number
         self.opened = False          # trade panel visible
         self.message = ""
         self.message_t = 0.0
         self.items = []
+        self.flame_offers = []       # three FLAMES slots (D2), set below
         # Private stream off (run seed, room index): stock + lines never
         # touch game.rng, so baking/trading can't drift the sim.
         self._rng = random.Random(
@@ -103,6 +116,9 @@ class ShopState:
              + (room_index + 1) * 7919) & 0x7FFFFFFF)
         self._build_stock()
         self.say(self._rng.choice(LINES_ENTER))
+        # Flame offers draw AFTER the stock/enter-line draws, so the
+        # existing economy RNG sequence stays byte-identical.
+        self._build_flame_offers()
 
     def _build_stock(self):
         base = {
@@ -118,6 +134,19 @@ class ShopState:
                      kind=kind, rune_key=rune, stock=base[key])
             for (key, name, desc, cost, kind, rune) in _CATALOG
         ]
+
+    def _build_flame_offers(self):
+        """D2: three forge slots — one uncrafted flame per rune type
+        when the catalog allows, drawn off the private _rng. Crafted
+        flames are never offered again (the owned set is run state);
+        an exhausted rune type leaves an empty slot."""
+        owned = getattr(self.game, "flames_owned", frozenset())
+        offers = []
+        for key in flames_mod.RUNE_KEYS:
+            pool = [f for f in flames_mod.FLAMES
+                    if f.rune_key == key and f.id not in owned]
+            offers.append(self._rng.choice(pool) if pool else None)
+        self.flame_offers = offers
 
     def say(self, line: str):
         self.message = line
@@ -242,6 +271,39 @@ def _apply(game, item):
             int(game.runes.get(item.rune_key, 0) or 0) + 1)
         game.fx.float_text(p.pos, f"+1 {item.rune_key.upper()}",
                            theme.GOLD_BRIGHT)
+
+
+def craft(game, index: int) -> str:
+    """Forge the flame offered in FLAMES slot `index` (keys 7-9).
+
+    Runes only (decision D1): spending ALL 3 stacks of the matching
+    rune, never coins. Returns 'crafted' | 'no_runes' | 'already' |
+    'no_offer' | 'bad_index' — the caller (input layer) only reacts."""
+    shop = getattr(game, "shop", None)
+    if shop is None or not (0 <= index < len(shop.flame_offers)):
+        return "bad_index"
+    flame = shop.flame_offers[index]
+    if flame is None:
+        return "no_offer"
+    if flame.id in getattr(game, "flames_owned", frozenset()):
+        return "already"
+    level = int(game.runes.get(flame.rune_key, 0) or 0)
+    if level < config.RUNE_STACK_CAP:
+        shop.say(shop._rng.choice(LINES_CRAFT_DENY))
+        audio.play("shop_deny")
+        return "no_runes"
+    # The domain call consumes the stacks, owns the flame, subscribes
+    # its handlers on the event bus, and fires flame_crafted.
+    result = flames_mod.craft(game, flame.id)
+    if result != "crafted":
+        return result
+    game.stats["purchases"] += 1
+    shop.say(shop._rng.choice(LINES_CRAFT))
+    audio.play("flame_craft")
+    p = game.player
+    game.fx.ring(p.pos, 34.0, theme.GOLD_BRIGHT, life=0.35)
+    game.fx.float_text(p.pos, f"{flame.name} FORGED", theme.GOLD_BRIGHT)
+    return "crafted"
 
 
 # --- presentation -------------------------------------------------------------
@@ -397,10 +459,24 @@ def row_rects():
     return rows
 
 
+def flame_row_rects():
+    """Click targets for the three FLAMES forge slots (the hit-test
+    source of truth for crafting — same pattern as row_rects)."""
+    panel = panel_rect()
+    rows = []
+    top = panel.y + 388
+    for i in range(3):
+        rows.append(pygame.Rect(panel.x + 18, top + i * 44,
+                                panel.w - 36, 40))
+    return rows
+
+
 def panel_rect():
-    # 620 x 470: six 44 px rows from y+96 (ending y+360) plus a
-    # reserved footer strip (merchant line + controls hint) below.
-    w, h = 620, 470
+    # 620 x 600: six 44 px coin rows from y+96 (ending y+360), a FLAMES
+    # header + owned readout, three 44 px forge slots from y+388
+    # (ending y+528), plus the reserved footer strip (merchant line +
+    # controls hint) below.
+    w, h = 620, 600
     return pygame.Rect(config.WINDOW_WIDTH // 2 - w // 2,
                        config.WINDOW_HEIGHT // 2 - h // 2 - 10, w, h)
 
@@ -408,6 +484,14 @@ def panel_rect():
 def row_hit(pos):
     """Row index under `pos`, or None (headers/empty space never hit)."""
     for i, rect in enumerate(row_rects()):
+        if rect.collidepoint(pos):
+            return i
+    return None
+
+
+def flame_hit(pos):
+    """FLAMES slot index under `pos`, or None."""
+    for i, rect in enumerate(flame_row_rects()):
         if rect.collidepoint(pos):
             return i
     return None
@@ -500,6 +584,73 @@ def render_overlay(game, screen):
         screen.blit(cost, (rect.right - cost.get_width() - 8,
                            rect.y + 11))
 
+    # FLAMES section (decision D2): three forge slots derived from the
+    # catalog + owned set + this post's private rng. Keys 7-9 forge;
+    # a flame forged this visit stays visible as CRAFTED (the operator's
+    # "show the already-purchased item"), and crafted flames are never
+    # offered again at later posts.
+    head = theme.font("digital", 14).render(
+        "FLAMES — spend 3 matching runes", True, theme.GOLD_BRIGHT)
+    screen.blit(head, (panel.x + 18, panel.y + 366))
+    forged = theme.font("digital", 12).render(
+        f"FORGED {len(game.flames_owned)}/{len(flames_mod.FLAMES)}",
+        True, (150, 158, 170))
+    screen.blit(forged, (panel.right - forged.get_width() - 18,
+                         panel.y + 367))
+    for i, (flame, rect) in enumerate(
+            zip(shop.flame_offers, flame_row_rects())):
+        owned = flame is not None and flame.id in game.flames_owned
+        level = (int(game.runes.get(flame.rune_key, 0) or 0)
+                 if flame is not None else 0)
+        ready = (flame is not None and not owned
+                 and level >= config.RUNE_STACK_CAP)
+        dim = owned or flame is None
+        fill = (24, 28, 34) if not dim else (18, 21, 26)
+        pygame.draw.rect(screen, fill, rect)
+        edge_col = ((120, 128, 138) if dim
+                    else theme.mix(theme.STEEL_EDGE, theme.SHADOW, 0.3))
+        pygame.draw.rect(screen, edge_col, rect, 1)
+        # key badge 7/8/9
+        badge = pygame.Rect(rect.x + 6, rect.y + 8, 24, 24)
+        pygame.draw.rect(screen, (12, 15, 20), badge)
+        pygame.draw.rect(screen, edge_col, badge, 1)
+        num = theme.font("digital", 14).render(
+            str(i + 7), True,
+            (150, 156, 165) if dim else theme.ICE_WHITE)
+        screen.blit(num, (badge.centerx - num.get_width() // 2,
+                          badge.centery - num.get_height() // 2))
+        if flame is None:
+            empty = theme.font("industrial", 16).render(
+                "— NO BLUEPRINT —", True, (140, 146, 155))
+            screen.blit(empty, (rect.x + 38, rect.y + 11))
+            continue
+        name_col = ((140, 146, 155) if owned
+                    else theme.GOLD_BRIGHT if ready
+                    else (214, 222, 232))
+        name = theme.font("industrial", 16).render(flame.name, True,
+                                                   name_col)
+        screen.blit(name, (rect.x + 38, rect.y + 3))
+        desc_col = (120, 126, 135) if dim else (214, 222, 232)
+        desc = theme.font("digital", 12).render(flame.desc, True,
+                                                desc_col)
+        screen.blit(desc, (rect.x + 38, rect.y + 22))
+        if owned:
+            stamp = theme.font("digital", 13).render(
+                "CRAFTED", True, (150, 130, 90))
+            screen.blit(stamp, (rect.right - stamp.get_width() - 12,
+                                rect.y + 12))
+        else:
+            cost_col = RUNE_COLORS[flame.rune_key]
+            cost = theme.font("digital", 14).render(
+                f"3× {flame.rune_key.upper()}", True, cost_col)
+            screen.blit(cost, (rect.right - cost.get_width() - 8,
+                               rect.y + 4))
+            st_col = (120, 255, 140) if ready else (200, 110, 110)
+            st = theme.font("digital", 13).render(
+                f"{level}/{config.RUNE_STACK_CAP}", True, st_col)
+            screen.blit(st, (rect.right - st.get_width() - 8,
+                             rect.y + 21))
+
     # merchant line + controls (reserved footer strip below the rows)
     if shop.message_t > 0.0 and shop.message:
         line = theme.font("digital", 13).render(
@@ -507,6 +658,7 @@ def render_overlay(game, screen):
         screen.blit(line, (panel.centerx - line.get_width() // 2,
                            panel.bottom - 62))
     hint = theme.font("digital", 13).render(
-        "1-6 buy · click a row · E / Esc close", True, (186, 194, 206))
+        "1-6 buy · 7-9 forge · click rows · E / Esc close",
+        True, (186, 194, 206))
     screen.blit(hint, (panel.centerx - hint.get_width() // 2,
                        panel.bottom - 34))
