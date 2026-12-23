@@ -3716,9 +3716,10 @@ _TAUNT_OUTLINE = (8, 10, 14)
 
 def _caption_surface(line, color):
     """Baked boxless caption (§10.6: no per-frame surface creation):
-    the digital-face line with a slight dark outline (offset draws).
-    Cached per (line, color). The speaker-tie marker is drawn live in
-    _render_taunts because it depends on the enemy's on-screen spot."""
+    the digital-face line with a slight dark border (eight offset
+    draws — it reads on any floor). Cached per (line, color). The
+    speaker-tie marker is drawn live in _render_taunts because it
+    depends on the enemy's on-screen spot."""
     key = (line, color)
     surf = _TAUNT_CACHE.get(key)
     if surf is not None:
@@ -3729,7 +3730,8 @@ def _caption_surface(line, color):
     w, h = core.get_size()
     pad = 2
     surf = pygame.Surface((w + pad * 2, h + pad * 2), pygame.SRCALPHA)
-    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1),
+                   (-1, -1), (1, -1), (-1, 1), (1, 1)):
         surf.blit(outline, (pad + dx, pad + dy))
     surf.blit(core, (pad, pad))
     _TAUNT_CACHE[key] = surf
