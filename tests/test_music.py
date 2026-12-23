@@ -1,6 +1,6 @@
 """Music state-machine tests (Embergate addendum, decisions D3-D5 as
 corrected 2026-12-22): SILENT/RUN/BOSS with named transitions, the
-0:50 offset for V.mp3 ONLY, run tracks looping from 0:00, the manual
+0:57 offset for V.mp3 ONLY, run tracks looping from 0:00, the manual
 loop replay, the stop guard, headless silence, and graceful
 degradation when files are missing.
 
@@ -93,12 +93,13 @@ def test_begin_run_picks_a_run_track_from_zero(stage):
     assert stage.volume == music.MUSIC_VOLUME
 
 
-def test_begin_boss_uses_the_fifty_second_offset(stage):
+def test_begin_boss_uses_its_own_start_offset(stage):
+    assert music.BOSS_START_OFFSET == 57.0  # operator move, 2026-12-23
     music.begin_run()
     music.begin_boss()
     assert music.state() == music.BOSS
     assert os.path.basename(stage.loaded[-1]) == music.BOSS_TRACK_NAME
-    assert stage.played[-1] == music.BOSS_START_OFFSET  # 0:50, V.mp3 only
+    assert stage.played[-1] == music.BOSS_START_OFFSET  # 0:57, V.mp3 only
     assert music.current_offset() == music.BOSS_START_OFFSET
 
 
@@ -158,13 +159,13 @@ def test_run_track_loops_the_full_track_from_zero(stage, monkeypatch):
     assert stage.played[-1] == music.RUN_START_OFFSET  # restart at 0:00
 
 
-def test_boss_track_loops_the_portion_from_fifty(stage, monkeypatch):
+def test_boss_track_loops_its_portion(stage, monkeypatch):
     music.begin_run()
     music.begin_boss()
     stage.busy = False
     _past_start_window(monkeypatch)
     music.tick()
-    assert stage.played[-1] == music.BOSS_START_OFFSET  # restart at 0:50
+    assert stage.played[-1] == music.BOSS_START_OFFSET  # restart at 0:57
     assert music.current_track().endswith(music.BOSS_TRACK_NAME)
 
 

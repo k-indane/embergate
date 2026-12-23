@@ -8,15 +8,16 @@ States and named transitions:
                                     from 0:00
     RUN     --begin_boss--> BOSS   final boss room entered (the
                                     cutscene starts in _load_room):
-                                    V.mp3 from 0:50
+                                    V.mp3 from 0:57
     RUN/BOSS --end_run--> SILENT   run end (State.END, win or loss)
     RUN     --begin_run--> RUN     restart reshuffles the pick
 
-The 0:50 start offset applies ONLY to V.mp3 (operator correction
-2026-12-22, superseding the earlier D5 reading). Looping is manual
-and per-track (D5): run tracks play 0:00 -> end, then loop the full
-track (restart at 0:00); V.mp3 plays 0:50 -> end, then loops the
-portion (restart at 0:50 — the first 50 seconds are never heard).
+The 0:57 start offset applies ONLY to V.mp3 (operator correction
+2026-12-22, superseding the earlier D5 reading; moved 0:50 -> 0:57
+on 2026-12-23). Looping is manual and per-track (D5): run tracks
+play 0:00 -> end, then loop the full track (restart at 0:00);
+V.mp3 plays 0:57 -> end, then loops the portion (restart at 0:57 —
+the first 57 seconds are never heard).
 tick() polls the mixer and replays with the track's own start offset;
 an explicit end_run disarms the loop so a stopped track never
 restarts. SDL loop-offset semantics are deliberately not relied on.
@@ -47,7 +48,7 @@ TRANSITIONS = {
 }
 
 BOSS_TRACK_NAME = "V.mp3"
-BOSS_START_OFFSET = 50.0   # V.mp3 enters at 0:50 and loops that portion
+BOSS_START_OFFSET = 57.0   # V.mp3 enters at 0:57 and loops that portion
 RUN_START_OFFSET = 0.0     # run tracks start at 0:00 and loop full
 MUSIC_VOLUME = 0.45        # default level; the pause menu has its own slider
 START_WINDOW_MS = 250      # a track that just began cannot have ended
@@ -235,7 +236,7 @@ def begin_run():
 
 
 def begin_boss():
-    """RUN/SILENT -> BOSS: V.mp3 from 0:50. The gatekeeper room keeps
+    """RUN/SILENT -> BOSS: V.mp3 from 0:57. The gatekeeper room keeps
     run music — only kind == 'boss' calls this. A missing boss file
     keeps the current music playing (graceful)."""
     global _offset, _state
@@ -265,7 +266,7 @@ def end_run():
 
 def tick():
     """Manual loop (D5): when the armed track ends, replay it from
-    its own start offset — run tracks at 0:00, V.mp3 at 0:50. An
+    its own start offset — run tracks at 0:00, V.mp3 at 0:57. An
     explicit stop disarmed the loop, so nothing restarts after
     end_run."""
     if not _enabled or _state == SILENT or _track is None:
