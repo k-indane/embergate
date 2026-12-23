@@ -20,6 +20,7 @@ import pygame
 
 from .. import audio, config, theme
 from ..entities.pickups import RUNE_COLORS, Rune
+from . import music
 from .flames import RUNE_KEYS
 
 _HUD_OVERLAY = None
@@ -611,20 +612,42 @@ def draw_hud(game, s):
                                   ly + surf.get_height() + 3))
 
 
-def volume_slider_rect():
-    """The pause-menu volume slider track (shared with mouse input)."""
-    return pygame.Rect(config.WINDOW_WIDTH // 2 - 130, 352, 260, 8)
+# Pause-menu slider rows: (key, label, track y, volume getter). One
+# source of truth for paint AND mouse hit-testing; the rows sit far
+# enough apart that the forgiving hit bands (inflate 14) never
+# overlap. SFX applies per cue; music applies to the sounding track.
+_PAUSE_SLIDERS = (
+    ("sfx", "SFX", 336, audio.get_volume),
+    ("music", "MUSIC", 380, music.get_music_volume),
+)
 
 
-def volume_from_x(x):
-    """Map an x pixel onto the 0..1 slider track."""
-    rect = volume_slider_rect()
+def slider_rect(which):
+    """The track rect of pause slider `which` ('sfx' | 'music')."""
+    for key, _label, y, _getter in _PAUSE_SLIDERS:
+        if key == which:
+            return pygame.Rect(config.WINDOW_WIDTH // 2 - 130, y, 260, 8)
+    raise KeyError(which)
+
+
+def slider_from_x(which, x):
+    """Map an x pixel onto slider `which`'s 0..1 track."""
+    rect = slider_rect(which)
     return max(0.0, min(1.0, (x - rect.x) / float(rect.w)))
 
 
-def volume_slider_hit(pos):
-    """True if pos is on (or near) the slider, for forgiving clicks."""
-    return volume_slider_rect().inflate(0, 22).collidepoint(pos)
+def slider_hit(which, pos):
+    """True if pos is on (or near) slider `which`, for forgiving clicks."""
+    return slider_rect(which).inflate(0, 14).collidepoint(pos)
+
+
+def slider_at(pos):
+    """Which pause slider (key or None) is under `pos` — one hit-test
+    pass for the mouse handler."""
+    for key, _label, _y, _getter in _PAUSE_SLIDERS:
+        if slider_hit(key, pos):
+            return key
+    return None
 
 
 def draw_pause(game, s):
@@ -644,28 +667,30 @@ def draw_pause(game, s):
     theme.rivets(s, plate, inset=6, step=30)
     _center_neon(s, "PAUSED", "industrial", 48, theme.ICE_WHITE,
                  theme.NEON_CYAN, 262)
-    # Volume slider: click or drag to set; audio applies it per cue.
-    vol = audio.get_volume()
-    track = volume_slider_rect()
-    _center_text(s, f"VOLUME  {int(round(vol * 100))}%", 18,
-                 (170, 178, 190), track.y - 24)
-    groove = track.inflate(8, 8)
-    pygame.draw.rect(s, (14, 17, 22), groove, border_radius=5)
-    pygame.draw.rect(s, theme.OUTLINE, groove, 1, border_radius=5)
-    knob_x = track.x + int(vol * track.w)
-    if knob_x > track.x:
-        pygame.draw.rect(s, theme.NEON_CYAN,
-                         (track.x, track.y + 2, knob_x - track.x,
-                          track.h - 4), border_radius=2)
-    pygame.draw.circle(s, theme.ICE_WHITE, (knob_x, track.centery), 9)
-    pygame.draw.circle(s, theme.OUTLINE, (knob_x, track.centery), 9, 1)
+    # Volume sliders: click or drag to set. SFX applies per cue;
+    # music applies to the sounding track at once.
+    for _key, label, _y, get_vol in _PAUSE_SLIDERS:
+        vol = get_vol()
+        track = slider_rect(_key)
+        _center_text(s, f"{label}  {int(round(vol * 100))}%", 18,
+                     (170, 178, 190), track.y - 20)
+        groove = track.inflate(8, 8)
+        pygame.draw.rect(s, (14, 17, 22), groove, border_radius=5)
+        pygame.draw.rect(s, theme.OUTLINE, groove, 1, border_radius=5)
+        knob_x = track.x + int(vol * track.w)
+        if knob_x > track.x:
+            pygame.draw.rect(s, theme.NEON_CYAN,
+                             (track.x, track.y + 2, knob_x - track.x,
+                              track.h - 4), border_radius=2)
+        pygame.draw.circle(s, theme.ICE_WHITE, (knob_x, track.centery), 9)
+        pygame.draw.circle(s, theme.OUTLINE, (knob_x, track.centery), 9, 1)
     _center_text(s, "Esc resume · R restart · Q quit", 18,
-                 (170, 178, 190), 408)
+                 (170, 178, 190), 414)
 
 
 # --- Weapon-select menu (pre-launch) ---------------------------------------
 # Geometry constants and the rect helpers below are the single source of
-# truth for hit-testing (volume_slider_rect pattern): core.py's mouse
+# truth for hit-testing (slider_rect pattern): core.py's mouse
 # handler and draw_menu both read them, so pixels and clicks cannot drift.
 
 _MENU_CARD_W, _MENU_CARD_H = 340, 244

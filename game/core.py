@@ -189,7 +189,7 @@ class Game:
         }
         self.waves = WaveDirector(self, enabled=auto_waves)
         self.restart_requested = False
-        self._volume_drag = False  # pause-menu slider is being dragged
+        self._slider_drag = None  # pause slider being dragged ('sfx'|'music')
 
     # --- Effects API (used by systems and entities) ---
 
@@ -729,10 +729,11 @@ class Game:
                             forge = shop_mod.flame_hit(event.pos)
                             if forge is not None:
                                 shop_mod.craft(self, forge)
-                    elif (self.state is State.PAUSE
-                            and ui.volume_slider_hit(event.pos)):
-                        self._volume_drag = True
-                        audio.set_volume(ui.volume_from_x(event.pos[0]))
+                    elif self.state is State.PAUSE:
+                        drag = ui.slider_at(event.pos)
+                        if drag is not None:
+                            self._slider_drag = drag
+                            self._slider_apply(drag, event.pos[0])
                     elif self.state is State.PLAY:
                         self.input.light = True
                 elif self.state is State.PLAY:
@@ -747,14 +748,14 @@ class Game:
                         self.input.switch_to = (
                             self.player.weapon_index + 1) % len(config.WEAPONS)
             elif event.type == pygame.MOUSEMOTION:
-                if self._volume_drag and event.buttons[0]:
-                    audio.set_volume(ui.volume_from_x(event.pos[0]))
+                if self._slider_drag is not None and event.buttons[0]:
+                    self._slider_apply(self._slider_drag, event.pos[0])
                 elif (self.state is State.MENU and self.menu_drag is not None
                         and event.buttons[0]):
                     self._menu_slider_set_x(self.menu_drag, event.pos[0])
             elif event.type == pygame.MOUSEBUTTONUP:
                 if event.button == 1:
-                    self._volume_drag = False
+                    self._slider_drag = None
                     self.menu_drag = None
         keys = pygame.key.get_pressed()
         mx = int(keys[pygame.K_d]) - int(keys[pygame.K_a])
@@ -764,9 +765,17 @@ class Game:
         # Held LMB re-presses light every frame; the executor's buffer and
         # queue chain it within the combo window (§4.1). MOUSEBUTTONDOWN
         # above still covers clicks shorter than one frame. PLAY-only:
-        # dragging the pause volume slider must not fire the weapon.
+        # dragging the pause sliders must not fire the weapon.
         if self.state is State.PLAY and pygame.mouse.get_pressed()[0]:
             self.input.light = True
+
+    def _slider_apply(self, which, x):
+        """One pause-slider drag step: map x onto `which` and set it."""
+        v = ui.slider_from_x(which, x)
+        if which == "sfx":
+            audio.set_volume(v)
+        else:
+            music_mod.set_music_volume(v)
 
     # --- Weapon-select menu (MENU state) ---
 

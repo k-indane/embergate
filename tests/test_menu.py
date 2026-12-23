@@ -7,9 +7,9 @@ Follows test_smoke.py's event-posting and pygame.quit conventions.
 
 import pygame
 
-from game import config
+from game import audio, config
 from game.core import Game, State
-from game.systems import ui
+from game.systems import music, ui
 
 
 def _post(key=None, button=None, pos=None):
@@ -19,6 +19,46 @@ def _post(key=None, button=None, pos=None):
     else:
         pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN,
                                              button=button, pos=pos))
+
+
+def test_pause_sliders_are_separate_rows():
+    sfx = ui.slider_rect("sfx")
+    mus = ui.slider_rect("music")
+    assert sfx.bottom < mus.top          # rows never overlap
+    assert ui.slider_hit("sfx", sfx.center)
+    assert not ui.slider_hit("music", sfx.center)
+    assert ui.slider_at(sfx.center) == "sfx"
+    assert ui.slider_at(mus.center) == "music"
+    assert ui.slider_at((10, 10)) is None
+
+
+def test_slider_from_x_maps_the_track():
+    rect = ui.slider_rect("music")
+    assert ui.slider_from_x("music", rect.x) == 0.0
+    assert ui.slider_from_x("music", rect.right) == 1.0
+    assert 0.0 < ui.slider_from_x("music", rect.centerx) < 1.0
+
+
+def test_pause_drag_sets_the_right_volume():
+    """A click/drag on one row moves that volume only."""
+    g = Game(headless=True, seed=7)
+    g.state = State.PAUSE
+    old_sfx = audio.get_volume()
+    old_mus = music.get_music_volume()
+    try:
+        mus = ui.slider_rect("music")
+        _post(button=1, pos=(mus.centerx, mus.centery))  # center = 0.5
+        g._pump_events()
+        assert music.get_music_volume() == 0.5
+        assert audio.get_volume() == old_sfx           # SFX untouched
+        sfx = ui.slider_rect("sfx")
+        _post(button=1, pos=(sfx.x, sfx.centery))      # far left = 0.0
+        g._pump_events()
+        assert audio.get_volume() == 0.0
+        assert music.get_music_volume() == 0.5         # music untouched
+    finally:
+        audio.set_volume(old_sfx)
+        music.set_music_volume(old_mus)
 
 
 def test_show_menu_boots_to_menu_default_boots_to_play():
