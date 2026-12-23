@@ -100,6 +100,7 @@ def reset_cache():
     _MENU_OVERLAY = None
     _PROG_CACHE.clear()
     _CHIP_CACHE.clear()
+    _CHIP_BACKING.clear()
 
 
 # --- Ember prompt progression + rune tracker pure functions ----------------
@@ -185,17 +186,39 @@ def _chip_surface(key, level):
     return surf
 
 
+_CHIP_BACKING: dict = {}  # lazy: (w, h) -> faint dark strip behind the chips
+
+
+def _chip_backing(w, h):
+    """Faint dark strip so the chip row reads over busy floor art;
+    baked per size (§10.6: no per-frame surface creation)."""
+    key = (w, h)
+    surf = _CHIP_BACKING.get(key)
+    if surf is None:
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        # Opaque dark plate, same fill as the hover-label plate: bright
+        # props passing behind the row (saw blades, hazard panels) can
+        # never wash out the numbers.
+        surf.fill((12, 15, 20, 255))
+        _CHIP_BACKING[key] = surf
+    return surf
+
+
 def _draw_rune_chips(s, runes, y):
     """Three 'KEY Level 1 -> 2 -> 3' chips under the ember prompt
     (decision D7): the stack progression reads without hovering —
     current level blue, the level you will become highlighted,
-    maxed red."""
+    maxed red. The glyphs stay boxless; only a faint backing strip
+    sits behind the row."""
     chips = [_chip_surface(k, runes.get(k, 0)) for k in RUNE_KEYS]
     gap = 18
     total = sum(c.get_width() for c in chips) + gap * (len(chips) - 1)
-    x = config.WINDOW_WIDTH // 2 - total // 2
+    x0 = config.WINDOW_WIDTH // 2 - total // 2
+    h = max(c.get_height() for c in chips)
+    s.blit(_chip_backing(total + 16, h + 10), (x0 - 8, y - 5))
+    x = x0
     for c in chips:
-        s.blit(c, (x, y))
+        s.blit(c, (x, y + (h - c.get_height()) // 2))
         x += c.get_width() + gap
 
 
