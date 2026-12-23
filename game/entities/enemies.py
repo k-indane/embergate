@@ -3730,6 +3730,13 @@ def _caption_surface(line, color):
     return surf
 
 
+def reset_taunt_cache():
+    """Drop cached caption surfaces. Repo convention: every lazy cache
+    is cleared on a new Game after a pygame quit/init cycle (the same
+    reason ui.reset_cache and theme.reset_cache exist)."""
+    _TAUNT_CACHE.clear()
+
+
 def _render_portals(game, screen, ox, oy):
     for p in game.portals:
         elapsed = p.total - p.t

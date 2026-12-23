@@ -14,7 +14,8 @@ import pygame
 
 from . import audio, config, settings as settings_mod, theme
 from .dungeon import OPP, generate_dungeon
-from .entities.enemies import (render as render_enemies, spawn_enemy,
+from .entities.enemies import (render as render_enemies,
+                               reset_taunt_cache, spawn_enemy,
                                update_enemies, update_portals)
 from .entities.pickups import drop_coins
 from .entities.pickups import render as render_pickups
@@ -82,6 +83,7 @@ class Game:
         pygame.init()
         ui.reset_cache()     # fonts/overlays from a previous quit are stale
         theme.reset_cache()  # theme font caches go stale the same way
+        reset_taunt_cache()  # caption surfaces go stale the same way
         audio.reset()     # mixer Sounds from a previous quit are stale
         self.headless = headless
         # Ember & Flame addendum: music is presentation-only and never

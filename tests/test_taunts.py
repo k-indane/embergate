@@ -57,3 +57,11 @@ def test_taunt_renders_headless():
     g.render()
     e.taunt_left = 0.0  # expired: nothing draws, no crash
     g.render()
+
+
+def test_reset_taunt_cache_clears():
+    g = Game(headless=True, seed=7)
+    en._caption_surface("cache me", (10, 200, 100))
+    assert en._TAUNT_CACHE
+    en.reset_taunt_cache()
+    assert not en._TAUNT_CACHE
