@@ -6,3 +6,7 @@ build/
 dist/
 *.spec
 screenshots/
+# Embergate addendum: the operator's music folder (untracked runtime
+# data, 17 MB of copyrighted mp3s — never committed; game/systems/
+# music.py degrades to silence when it is absent).
+assests/
