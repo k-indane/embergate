@@ -84,3 +84,14 @@ def test_tracker_prompt_and_pips_render_headless():
     b = ui._progression_surface(2)
     assert a is b
     assert a.get_width() > 0 and a.get_height() > 0
+
+
+def test_prompt_chips_bake_once_per_key_level():
+    """The always-on chips under the prompt reuse the baked
+    progression: one surface per (key, level), no per-frame churn."""
+    g = Game(headless=True, seed=7)
+    a = ui._chip_surface("edge", 1)
+    assert ui._chip_surface("edge", 1) is a
+    assert ui._chip_surface("edge", 2) is not a
+    screen = pygame.Surface((config.WINDOW_WIDTH, config.WINDOW_HEIGHT))
+    ui._draw_rune_chips(screen, {"edge": 0, "haste": 2, "timing": 3}, 244)

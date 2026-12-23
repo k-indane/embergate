@@ -20,6 +20,7 @@ import pygame
 
 from .. import audio, config, theme
 from ..entities.pickups import RUNE_COLORS, Rune
+from .flames import RUNE_KEYS
 
 _HUD_OVERLAY = None
 _PAUSE_OVERLAY = None
@@ -27,6 +28,7 @@ _FADE_OVERLAY = None
 _MENU_OVERLAY = None
 _ART_SEED = 9137  # fixed: HUD rust/rivet art is deterministic across runs
 _PROG_CACHE = {}  # lazy: 'Level 1 -> 2 -> 3' surfaces per rune level
+_CHIP_CACHE = {}  # lazy: (key, level) -> baked always-on prompt chip
 
 RUNE_LABELS = {
     "edge": "Edge: +20% damage",
@@ -96,6 +98,7 @@ def reset_cache():
     _FADE_OVERLAY = None
     _MENU_OVERLAY = None
     _PROG_CACHE.clear()
+    _CHIP_CACHE.clear()
 
 
 # --- Ember prompt progression + rune tracker pure functions ----------------
@@ -158,6 +161,41 @@ def _progression_surface(level):
         surf = _build_progression(level)
         _PROG_CACHE[level] = surf
     return surf
+
+
+def _chip_surface(key, level):
+    """Bake one always-visible prompt chip once per (key, level):
+    the rune name beside its 'Level 1 -> 2 -> 3' progression. Reuses
+    the baked progression surface (§10.6: no per-frame surface
+    creation)."""
+    ck = (key, max(0, min(config.RUNE_STACK_CAP, int(level))))
+    surf = _CHIP_CACHE.get(ck)
+    if surf is not None:
+        return surf
+    prog = _progression_surface(ck[1])
+    kt = theme.font("industrial", 13).render(key.upper(), True,
+                                             (150, 158, 170))
+    h = max(kt.get_height(), prog.get_height())
+    surf = pygame.Surface((kt.get_width() + 8 + prog.get_width(), h),
+                          pygame.SRCALPHA)
+    surf.blit(kt, (0, (h - kt.get_height()) // 2))
+    surf.blit(prog, (kt.get_width() + 8, (h - prog.get_height()) // 2))
+    _CHIP_CACHE[ck] = surf
+    return surf
+
+
+def _draw_rune_chips(s, runes, y):
+    """Three 'KEY Level 1 -> 2 -> 3' chips under the ember prompt
+    (decision D7): the stack progression reads without hovering —
+    current level blue, the level you will become highlighted,
+    maxed red."""
+    chips = [_chip_surface(k, runes.get(k, 0)) for k in RUNE_KEYS]
+    gap = 18
+    total = sum(c.get_width() for c in chips) + gap * (len(chips) - 1)
+    x = config.WINDOW_WIDTH // 2 - total // 2
+    for c in chips:
+        s.blit(c, (x, y))
+        x += c.get_width() + gap
 
 
 def rune_slot_rects():
@@ -517,6 +555,7 @@ def draw_hud(game, s):
     if waves.cache_active and not waves.door_opened:
         _center_neon(s, "Choose your ember", "industrial", 30,
                      config.NUM_GOLD, theme.AMBER, 200)
+        _draw_rune_chips(s, game.runes, 244)
         mx, my = game.input.mouse
         for pk in game.pickups:
             if isinstance(pk, Rune) and not pk.picked and not pk.fading:
