@@ -3660,11 +3660,11 @@ def render(game, screen, offset):
 
 def _render_taunts(game, screen, ox, oy):
     """Boxless taunt captions (operator addendum, decision D8): floating
-    digital-face text with a slight dark outline (offset draws) and a
-    small chevron marker tying it to the speaker — no plate, no
-    background rect. Fades in and out; clamped on-screen. The Warden
-    gate line and the Emberwright phase lines ride this same path (they
-    set taunt_line/taunt_left)."""
+    digital-face text with a slight dark outline (offset draws) plus a
+    subtle leader line and dot tying the text to the speaker — no
+    plate, no background rect. Fades in and out; clamped on-screen. The
+    Warden gate line and the Emberwright phase lines ride this same
+    path (they set taunt_line/taunt_left)."""
     for e in game.enemies:
         if not isinstance(e, Enemy) or e.taunt_left <= 0.0 or not e.taunt_line:
             continue
@@ -3674,6 +3674,16 @@ def _render_taunts(game, screen, ox, oy):
         y = int(e.pos[1]) + oy - int(e.radius) - h - 8
         x, y = _taunt_clamp(x, y, w, h)
         fade = _taunt_fade(e.taunt_left)
+        # Speaker tie: a short leader line + dot from the caption's
+        # centre down to the speaker's head, dimmed with the fade and
+        # guarded so a clamped caption never draws into the sprite.
+        ex = int(e.pos[0]) + ox
+        ey = int(e.pos[1]) + oy - int(e.radius) - 3
+        if ey > y + h + 1:
+            mark = theme.mix(config.FLOOR_COLOR, e.color,
+                             0.25 + 0.45 * fade)
+            pygame.draw.line(screen, mark, (x + w // 2, y + h), (ex, ey), 1)
+            pygame.draw.circle(screen, mark, (ex, ey), 1)
         surf.set_alpha(int(230 * max(0.0, fade)))
         screen.blit(surf, (x, y))
 
@@ -3705,9 +3715,9 @@ _TAUNT_OUTLINE = (8, 10, 14)
 
 def _caption_surface(line, color):
     """Baked boxless caption (§10.6: no per-frame surface creation):
-    the digital-face line with a slight dark outline (four offset
-    draws) and a small downward chevron below it tying the text to the
-    speaker. Cached per (line, color)."""
+    the digital-face line with a slight dark outline (offset draws).
+    Cached per (line, color). The speaker-tie marker is drawn live in
+    _render_taunts because it depends on the enemy's on-screen spot."""
     key = (line, color)
     surf = _TAUNT_CACHE.get(key)
     if surf is not None:
@@ -3717,15 +3727,10 @@ def _caption_surface(line, color):
     outline = font.render(line, True, _TAUNT_OUTLINE)
     w, h = core.get_size()
     pad = 2
-    mark = 6  # chevron strip under the text
-    surf = pygame.Surface((w + pad * 2, h + pad * 2 + mark), pygame.SRCALPHA)
+    surf = pygame.Surface((w + pad * 2, h + pad * 2), pygame.SRCALPHA)
     for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
         surf.blit(outline, (pad + dx, pad + dy))
     surf.blit(core, (pad, pad))
-    cx = surf.get_width() // 2
-    my = h + pad * 2
-    pygame.draw.line(surf, color + (255,), (cx - 4, my), (cx, my + 3), 1)
-    pygame.draw.line(surf, color + (255,), (cx, my + 3), (cx + 4, my), 1)
     _TAUNT_CACHE[key] = surf
     return surf
 

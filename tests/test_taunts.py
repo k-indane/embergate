@@ -1,7 +1,10 @@
 """Boxless outlined taunt captions (operator addendum, decision D8):
-the caption surface has no plate (transparent corners), a slight dark
-outline, and a chevron marker; the fade/clamp helpers are pure; the
-render path draws headless for normal and held (boss/phase) lines."""
+the caption surface has no plate (transparent corners) and a slight
+dark outline; a live leader line + dot ties the text to the speaker;
+the fade/clamp helpers are pure; the render path draws headless for
+normal and held (boss/phase) lines."""
+
+import pygame
 
 from game import config
 from game.core import Game
@@ -65,3 +68,25 @@ def test_reset_taunt_cache_clears():
     assert en._TAUNT_CACHE
     en.reset_taunt_cache()
     assert not en._TAUNT_CACHE
+
+
+def test_leader_marker_ties_caption_to_speaker(monkeypatch):
+    """The marker endpoint lands on the speaker's head, not a fixed
+    offset under the text — the tie survives clamping and movement."""
+    g = Game(headless=True, seed=7)
+    e = en.spawn_enemy(g, "stalker", (500.0, 300.0))
+    e.taunt_line = "talk to me"
+    e.taunt_left = config.TAUNT_TIME / 2
+    screen = pygame.Surface((config.WINDOW_WIDTH, config.WINDOW_HEIGHT))
+    calls = []
+    real = pygame.draw.line
+
+    def spy(s, col, p1, p2, width=1):
+        calls.append((tuple(p1), tuple(p2)))
+        return real(s, col, p1, p2, width)
+
+    monkeypatch.setattr(pygame.draw, "line", spy)
+    en._render_taunts(g, screen, 0, 0)
+    ex, ey = 500, int(300 - e.radius - 3)
+    assert any(abs(p2[0] - ex) <= 1 and abs(p2[1] - ey) <= 1
+               for _, p2 in calls)
